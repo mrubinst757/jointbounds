@@ -12,16 +12,15 @@ l2_plot_radius_benchmarks(
   diagonal = TRUE,
   label_points = FALSE,
   point_size = 3,
-  xlim = NULL, ylim = NULL,
+  alpha = 1,
+  xlim = NULL,
+  ylim = NULL,
   color_by = c("number_omitted", "variables_omitted"),
   frontier_type = c("auto", "both", "cs", "sharp"),
   ...
 )
 }
 \arguments{
-\item{xlim,ylim}{Optional increasing two-element display limits; data are not discarded.}
-\item{color_by}{Color points by omitted count or comma-separated omitted variable names.}
-\item{frontier_type}{Display all supplied frontiers (auto), require both CS and sharp (both), or select cs or sharp. Supply a named list of frontier objects to plot both with their respective intervals.}
 \item{frontier}{A tipping-frontier object, or a named list of objects. Each
 object may come from `l2_tipping_frontier()` or `l2_tipping_band()`.}
 
@@ -40,6 +39,18 @@ finite-grid coverage does not imply coverage between grid points.}
 \item{label_points}{Label benchmark points.}
 
 \item{point_size}{Size of omission-benchmark points.}
+
+\item{alpha}{Transparency of omission-benchmark points, between zero
+(fully transparent) and one (fully opaque).}
+
+\item{xlim, ylim}{Optional increasing two-element axis limits. These zoom the
+display without discarding points used to draw curves and ribbons.}
+
+\item{color_by}{Color omission points by their count (default) or by comma-separated omitted variable names.}
+
+\item{frontier_type}{Display all supplied frontiers (auto), require both CS
+and sharp frontiers (both), or select cs or sharp. Supply both objects as
+a named list to show their respective uncertainty intervals.}
 
 \item{...}{Reserved for future plotting options.}
 }

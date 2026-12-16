@@ -74,7 +74,7 @@ test_that("radius benchmark plot combines sharp and CS frontier bands", {
     label = c("Omit X1", "Omit X2"), omitted=c("X1", "X2"), n_omitted=c(1L,1L),
     delta_M = c(.05, .12), delta_K = c(.18, .08))),
     class = "jointbounds_l2_radius_benchmarks")
-  make_band <- function(shift, estimator) structure(list(
+  make_band <- function(shift, estimator, bound_method) structure(list(
     frontier = data.frame(delta_M = c(0, .1, .2),
       estimate = c(.4, .3, .2) + shift,
       pointwise_low = c(.35, .25, .15) + shift,
@@ -82,30 +82,57 @@ test_that("radius benchmark plot combines sharp and CS frontier bands", {
       simultaneous_low = c(.32, .22, .12) + shift,
       simultaneous_high = c(.48, .38, .28) + shift),
     radius_x = "delta_M", radius_y = "delta_K",
-    endpoint_estimator = estimator, conf_level = .95),
+    endpoint_estimator = estimator, bound_method = bound_method,
+    conf_level = .95),
     class = "jointbounds_l2_calibration_band")
-  sharp <- make_band(.05, "dr"); cs <- make_band(0, "eif")
+  sharp <- make_band(.05, "dr", "sharp"); cs <- make_band(0, "eif", "cs")
   p <- plot(bench, frontier = list(`Sharp sieve` = sharp, `CS outer` = cs),
             uncertainty = "simultaneous")
   expect_s3_class(p, "ggplot")
   q <- l2_plot_radius_benchmarks(list(cs=cs,sharp=sharp),bench,
     frontier_type="both",uncertainty="both",color_by="variables_omitted",
-    xlim=c(0,.15),ylim=c(0,.5))
+    xlim=c(0,.15),ylim=c(0,.5),alpha=.35)
   expect_equal(q$coordinates$limits$x,c(0,.15))
   expect_equal(q$coordinates$limits$y,c(0,.5))
   expect_setequal(q$data$.bound,c("CS outer frontier","Sharp sieve approximation frontier"))
+  expect_equal(length(unique(q$data$.object_id)), 2L)
   expect_equal(q$layers[[1]]$aes_params$linetype,"dashed")
   expect_length(unique(ggplot2::ggplot_build(q)$data[[2]]$group),2)
+  expect_equal(tail(q$layers, 1)[[1]]$aes_params$alpha, .35)
   expect_error(l2_plot_radius_benchmarks(cs,bench,frontier_type="both"),"requires both")
   bench$metadata <- list(selection_source="sizes",X=c("X1","X2","X3"),p_z=1,max_per_pz=2,subset_selection="random")
   bench$results$omitted <- c("X1,X2","X2,X3")
   q <- l2_plot_radius_benchmarks(cs,bench,color_by="variables_omitted")
-  expect_match(q$labels$caption,"up to 2 subsets.*at random")
-  expect_match(q$labels$caption,"remaining 3 - p_z")
+  expect_match(q$labels$caption,"There were 3 total covariates")
+  expect_match(q$labels$caption,"up to 2 omission sets at random")
+  expect_match(q$labels$caption,"Omission-radius points are descriptive estimates")
+  expect_match(q$labels$caption,"frontier.*interpolated between grid points")
   expect_equal(tail(q$layers,1)[[1]]$data$label,c("X1, X2","X2, X3"))
   expect_gte(length(p$layers), 4L)
   expect_error(l2_plot_radius_benchmarks(
     structure(data.frame(delta_M = 0, delta_K = 0),
       class = c("jointbounds_l2_frontier", "data.frame")),
     bench, uncertainty = "simultaneous"), "requires every object")
+  expect_error(l2_plot_radius_benchmarks(cs, bench, alpha = 1.1),
+               "between zero and one")
+})
+
+test_that("explicit bound methods distinguish multiple frontier objects", {
+  skip_if_not_installed("ggplot2")
+  bench <- structure(list(results = data.frame(
+    label = "Omit X1", omitted = "X1", n_omitted = 1L,
+    delta_M = .05, delta_K = .18)),
+    class = "jointbounds_l2_radius_benchmarks")
+  make_band <- function(bound_method) structure(list(
+    frontier = data.frame(delta_M = c(0, .1), estimate = c(.4, .3)),
+    radius_x = "delta_M", radius_y = "delta_K",
+    # Both use the same estimator label deliberately: bound_method must win.
+    endpoint_estimator = "eif", bound_method = bound_method),
+    class = "jointbounds_l2_calibration_band")
+  p <- l2_plot_radius_benchmarks(
+    list(sharp = make_band("sharp"), cs = make_band("cs")), bench,
+    uncertainty = "none")
+  expect_setequal(p$data$.bound,
+    c("CS outer frontier", "Sharp sieve approximation frontier"))
+  expect_equal(length(unique(p$data$.object_id)), 2L)
 })

@@ -294,6 +294,8 @@ l2_rb_ratio_predict <- function(object, newdata, clip) {
 #'   finite-grid coverage does not imply coverage between grid points.
 #' @param diagonal Add the equal-radius reference line.
 #' @param point_size Size of omission-benchmark points.
+#' @param alpha Transparency of omission-benchmark points, between zero
+#'   (fully transparent) and one (fully opaque).
 #' @param xlim,ylim Optional increasing two-element axis limits. These zoom the
 #'   display without discarding points used to draw curves and ribbons.
 #' @param color_by Color omission points by their count (default) or by comma-separated omitted variable names.
@@ -307,6 +309,7 @@ l2_plot_radius_benchmarks <- function(frontier, benchmarks,
                                       uncertainty = NULL,
                                       interpolate = TRUE, diagonal = TRUE,
                                       label_points = FALSE, point_size = 3,
+                                      alpha = 1,
                                       xlim = NULL, ylim = NULL,
                                       color_by = c("number_omitted", "variables_omitted"),
                                       frontier_type = c("auto", "both", "cs", "sharp"), ...) {
@@ -315,6 +318,9 @@ l2_plot_radius_benchmarks <- function(frontier, benchmarks,
   if (!requireNamespace("ggplot2", quietly = TRUE))
     stop("Plotting requires the suggested package ggplot2")
   color_by <- match.arg(color_by); frontier_type <- match.arg(frontier_type)
+  if (!is.numeric(alpha) || length(alpha) != 1L || !is.finite(alpha) ||
+      alpha < 0 || alpha > 1)
+    stop("alpha must be one finite number between zero and one")
   for (lim in list(xlim,ylim)) if (!is.null(lim) &&
       (!is.numeric(lim) || length(lim)!=2L || any(!is.finite(lim)) || lim[1]>=lim[2]))
     stop("Axis limits must be NULL or two increasing finite numbers")
@@ -340,15 +346,20 @@ l2_plot_radius_benchmarks <- function(frontier, benchmarks,
     }
     if (!identical(rx, "delta_M") || !identical(ry, "delta_K"))
       stop("Radius benchmarks require frontiers on delta_M and delta_K axes")
-    method <- if (!is.null(z$endpoint_estimator)) z$endpoint_estimator else
+    method <- if (!is.null(z$bound_method)) z$bound_method else
+      if (!is.null(z$endpoint_estimator)) z$endpoint_estimator else
       if ("method" %in% names(d)) as.character(d$method) else object_names[j]
     method <- tolower(method)
+    if (length(method) == 1L) method <- rep(method, nrow(d))
+    if (length(method) != nrow(d))
+      stop("Each frontier must have one bound method or one method per row")
     d$.kind <- ifelse(grepl("sharp|dr",method),"sharp",
       ifelse(grepl("cs|eif",method),"cs","unknown"))
     d$.bound <- ifelse(d$.kind=="sharp","Sharp sieve approximation frontier",
       ifelse(d$.kind=="cs","CS outer frontier",object_names[j]))
     if (any(d$.kind=="unknown") && !nzchar(object_names[j]))
       d$.bound[d$.kind=="unknown"] <- "Bound frontier (method unspecified)"
+    d$.object_id <- j
     rows[[j]] <- d
   }
   if (frontier_type %in% c("cs","sharp")) {
@@ -373,7 +384,7 @@ l2_plot_radius_benchmarks <- function(frontier, benchmarks,
   f <- f[order(f$.bound, f$delta_M), , drop = FALSE]
   f$.missing <- !is.finite(f$estimate)
   f$.segment <- stats::ave(as.integer(f$.missing), f$.bound, FUN = cumsum)
-  f$.line_group <- interaction(f$.bound, f$.segment, drop = TRUE)
+  f$.line_group <- interaction(f$.object_id, f$.segment, drop = TRUE)
   finite <- f[!f$.missing, , drop = FALSE]
   p <- ggplot2::ggplot(f, ggplot2::aes(x = delta_M))
   if (isTRUE(diagonal)) p <- p + ggplot2::geom_abline(slope = 1,
@@ -387,7 +398,7 @@ l2_plot_radius_benchmarks <- function(frontier, benchmarks,
     z$.band_missing <- !is.finite(z$.low) | !is.finite(z$.high)
     z$.band_segment <- stats::ave(as.integer(z$.band_missing), z$.bound,
       FUN = cumsum)
-    z$.band_group <- interaction(z$.bound, z$.band_segment, drop = TRUE)
+    z$.band_group <- interaction(z$.object_id, z$.band_segment, drop = TRUE)
     z <- z[!z$.band_missing, , drop = FALSE]
     if (isTRUE(interpolate)) p <- p + ggplot2::geom_ribbon(data = z,
       ggplot2::aes(x = delta_M, ymin = .low, ymax = .high, fill = .bound,
@@ -412,7 +423,7 @@ l2_plot_radius_benchmarks <- function(frontier, benchmarks,
     levels=sort(unique(b$n_omitted))) else b$label
   p <- p + ggplot2::geom_point(data = b,
     ggplot2::aes(x = delta_M, y = delta_K, colour = .point_color),
-    inherit.aes = FALSE, size = point_size)
+    inherit.aes = FALSE, size = point_size, alpha = alpha)
   if (isTRUE(label_points)) p <- p + ggplot2::geom_text(data = b,
     ggplot2::aes(x = delta_M, y = delta_K, label = label, colour = .point_color),
     inherit.aes = FALSE, nudge_y = .02, check_overlap = TRUE,
@@ -421,19 +432,31 @@ l2_plot_radius_benchmarks <- function(frontier, benchmarks,
   source <- meta$selection_source
   if (is.null(source)) source <- if (!is.null(benchmarks$call$subsets)) "explicit" else
     if (is.null(meta$p_z)) "default" else "sizes"
-  selection <- if (source=="explicit") "Omitted sets were specified by the user." else
-    if (source=="default") "Each covariate was omitted individually, and all covariates were omitted together." else
-      paste0("For each retained-set size p_z in {",paste(meta$p_z,collapse=", "),
-        "}, up to ",meta$max_per_pz," subsets were selected ",
-        if (identical(meta$subset_selection,"random")) "at random" else "in lexicographic order",
-        "; the remaining ",length(meta$X)," - p_z covariates were omitted (all subsets used when fewer are available).")
-  caption <- paste0(selection," ","Omission-radius points are descriptive estimates; their ",
-    "uncertainty is not shown.", if (isTRUE(interpolate))
-      " Lines and ribbons between evaluated grid values are descriptive." else "")
+  total_covariates <- length(meta$X)
+  selection <- if (source=="explicit")
+    paste0("There were ", total_covariates,
+      " total covariates available for the full analysis. The omission sets were specified by the user.") else
+    if (source=="default")
+      paste0("There were ", total_covariates,
+        " total covariates available for the full analysis. Each covariate was omitted individually, and all covariates were omitted together.") else
+      paste0("There were ", total_covariates,
+        " total covariates available for the full analysis. For each specified number omitted, we selected up to ",
+        meta$max_per_pz, " omission sets ",
+        if (identical(meta$subset_selection,"random")) "at random." else "in lexicographic order.")
+  interpolation_note <- if (isTRUE(interpolate) && all(has_band) &&
+      uncertainty != "none")
+    " The frontier and corresponding confidence bands are interpolated between grid points." else
+    if (isTRUE(interpolate)) " The frontier is interpolated between grid points." else
+      " Frontier estimates and confidence bands are shown only at evaluated grid points."
+  caption <- paste0(selection,
+    " Omission-radius points are descriptive estimates, as we do not quantify uncertainty in these estimates.",
+    interpolation_note)
   caption <- paste(strwrap(caption, width = 105), collapse = "\n")
   p <- p + if (isTRUE(interpolate)) ggplot2::labs(linetype = "Bound method") else
     ggplot2::labs(shape = "Bound method")
-  p + ggplot2::labs(x = expression(delta[M]), y = expression(delta[K]),
+  p + ggplot2::labs(
+    x = expression(delta[M]~":"~"Non-ignorable missingness radius"),
+    y = expression(delta[K]~":"~"Confounding radius"),
     fill = "Bound method", colour = if (color_by=="number_omitted") "Number omitted" else "Variables omitted",
     caption = caption) + ggplot2::coord_cartesian(xlim=xlim,ylim=ylim) + ggplot2::theme_minimal(base_size = 12) +
     ggplot2::theme(panel.grid.minor = ggplot2::element_blank(),
