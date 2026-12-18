@@ -525,6 +525,18 @@ l2_learner_predict <- function(y, xtrain, xnew, family, method, library,
       record(if (collapsed) "zero_ensemble" else if (any(failed %in% TRUE))
         "member_failed" else "ok", failed = l2_failed_members(fit, library),
         weights = weights, console = console, messages = messages)
+      # An all-zero ensemble predicts exactly 0, silently dropping the doubly
+      # robust correction here. Stop (after logging, so the failure can be
+      # inspected with l2_inspect_grid_point()) unless explicitly allowed.
+      if (collapsed && identical(getOption("jointbounds.zero_ensemble", "error"), "error"))
+        stop(context, ": SuperLearner gave zero weight to every library member, ",
+          "so the regression would predict exactly 0 and the doubly robust ",
+          "correction would be lost. ",
+          if (length(console)) paste0("Learner error: ", paste(console, collapse = "; "), ". "),
+          "This usually means the response is enormous (a runaway sharp dual). ",
+          "Inspect the grid point with l2_inspect_grid_point(), or set ",
+          "options(jointbounds.zero_ensemble = \"warn\") to keep the zero predictions.",
+          call. = FALSE)
       return(as.numeric(fit$SL.predict))
     }
     detail <- paste(unique(c(conditionMessage(fit),messages,console)),collapse="; ")

@@ -14,6 +14,7 @@ l2_plot_radius_benchmarks(
   point_size = 3,
   alpha = 1,
   bound_alpha = 0.6,
+  show_grid = NULL,
   xlim = NULL,
   ylim = NULL,
   color_by = c("number_omitted", "variables_omitted"),
@@ -50,6 +51,13 @@ this value and pointwise bars are somewhat more opaque, so overlapping
 methods stay visible. With \code{interpolate = FALSE}, each bound method also
 gets its own color and point shape, and omission points are drawn as
 filled circles. Ignored when \code{interpolate = TRUE}.}
+
+\item{show_grid}{Draw a small grey dot at every evaluated
+(\code{delta_M}, \code{delta_K}) pair, so it is visible which radii the frontier and
+bands were actually computed on. The default (\code{NULL}) shows them when
+\code{interpolate = FALSE} and hides them otherwise. The grid is read from the
+band's \code{gaps} table or the \code{evaluated_grid} attribute of
+\code{l2_tipping_frontier()}; if neither is available a warning is given.}
 
 \item{xlim, ylim}{Optional increasing two-element axis limits. These zoom the
 display without discarding points used to draw curves and ribbons.}

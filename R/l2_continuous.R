@@ -1352,6 +1352,8 @@ l2_tipping_frontier <- function(x, threshold = 0,
   attr(out, "threshold") <- threshold
   attr(out, "radius_x") <- radius_x
   attr(out, "radius_y") <- radius_y
+  attr(out, "evaluated_grid") <- unique(stats::setNames(
+    as.data.frame(d[c(radius_x, radius_y)]), c("delta_M", "delta_K")))
   if (isTRUE(plot)) graphics::plot(out)
   out
 }

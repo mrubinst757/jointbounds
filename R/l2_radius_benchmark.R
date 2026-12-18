@@ -302,6 +302,12 @@ l2_rb_ratio_predict <- function(object, newdata, clip) {
 #'   methods stay visible. With `interpolate = FALSE`, each bound method also
 #'   gets its own color and point shape, and omission points are drawn as
 #'   filled circles. Ignored when `interpolate = TRUE`.
+#' @param show_grid Draw a small grey dot at every evaluated
+#'   (`delta_M`, `delta_K`) pair, so it is visible which radii the frontier and
+#'   bands were actually computed on. The default (`NULL`) shows them when
+#'   `interpolate = FALSE` and hides them otherwise. The grid is read from the
+#'   band's `gaps` table or the `evaluated_grid` attribute of
+#'   `l2_tipping_frontier()`; if neither is available a warning is given.
 #' @param xlim,ylim Optional increasing two-element axis limits. These zoom the
 #'   display without discarding points used to draw curves and ribbons.
 #' @param color_by Color omission points by their count (default) or by comma-separated omitted variable names.
@@ -316,6 +322,7 @@ l2_plot_radius_benchmarks <- function(frontier, benchmarks,
                                       interpolate = TRUE, diagonal = TRUE,
                                       label_points = FALSE, point_size = 3,
                                       alpha = 1, bound_alpha = .6,
+                                      show_grid = NULL,
                                       xlim = NULL, ylim = NULL,
                                       color_by = c("number_omitted", "variables_omitted"),
                                       frontier_type = c("auto", "both", "cs", "sharp"), ...) {
@@ -330,6 +337,10 @@ l2_plot_radius_benchmarks <- function(frontier, benchmarks,
   if (!is.numeric(bound_alpha) || length(bound_alpha) != 1L ||
       !is.finite(bound_alpha) || bound_alpha < 0 || bound_alpha > 1)
     stop("bound_alpha must be one finite number between zero and one")
+  explicit_grid <- !is.null(show_grid)
+  if (is.null(show_grid)) show_grid <- !isTRUE(interpolate)
+  if (!is.logical(show_grid) || length(show_grid) != 1L || is.na(show_grid))
+    stop("show_grid must be NULL, TRUE or FALSE")
   for (lim in list(xlim,ylim)) if (!is.null(lim) &&
       (!is.numeric(lim) || length(lim)!=2L || any(!is.finite(lim)) || lim[1]>=lim[2]))
     stop("Axis limits must be NULL or two increasing finite numbers")
@@ -408,6 +419,29 @@ l2_plot_radius_benchmarks <- function(frontier, benchmarks,
   p <- ggplot2::ggplot(f, ggplot2::aes(x = delta_M))
   if (isTRUE(diagonal)) p <- p + ggplot2::geom_abline(slope = 1,
     intercept = 0, colour = "grey70", linewidth = .55, linetype = "dashed")
+  grid_pts <- NULL
+  if (isTRUE(show_grid)) {
+    pieces <- lapply(objects, function(z) {
+      g <- if (inherits(z, "jointbounds_l2_calibration_band")) z$gaps else
+        attr(z, "evaluated_grid")
+      if (is.data.frame(g) && all(c("delta_M", "delta_K") %in% names(g)))
+        as.data.frame(g[c("delta_M", "delta_K")]) else NULL
+    })
+    pieces <- pieces[!vapply(pieces, is.null, logical(1))]
+    if (length(pieces)) {
+      grid_pts <- unique(do.call(rbind, pieces))
+      grid_pts <- grid_pts[is.finite(grid_pts$delta_M) &
+                             is.finite(grid_pts$delta_K), , drop = FALSE]
+    }
+    if (is.null(grid_pts) || !nrow(grid_pts)) {
+      if (explicit_grid) warning("show_grid = TRUE, but the supplied frontier objects do not record the evaluated grid; no grid points drawn.", call. = FALSE)
+      grid_pts <- NULL
+    }
+  }
+  if (!is.null(grid_pts)) p <- p + ggplot2::geom_point(data = grid_pts,
+    ggplot2::aes(x = delta_M, y = delta_K), inherit.aes = FALSE,
+    shape = 20, size = 1.3, colour = "grey40", alpha = .5,
+    show.legend = FALSE)
   kinds <- if (uncertainty == "both") c("simultaneous", "pointwise") else
     if (uncertainty == "none") character() else uncertainty
   for (kind in kinds) {
@@ -478,7 +512,8 @@ l2_plot_radius_benchmarks <- function(frontier, benchmarks,
       " Frontier estimates and confidence bands are shown only at evaluated grid points."
   caption <- paste0(selection,
     " Omission-radius points are descriptive estimates, as we do not quantify uncertainty in these estimates.",
-    interpolation_note)
+    interpolation_note,
+    if (!is.null(grid_pts)) " Small grey dots mark the evaluated (delta_M, delta_K) grid." else "")
   caption <- paste(strwrap(caption, width = 105), collapse = "\n")
   p <- p + if (isTRUE(interpolate)) ggplot2::labs(linetype = "Bound method") else
     ggplot2::labs(shape = "Bound method")

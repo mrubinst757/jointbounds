@@ -173,3 +173,35 @@ test_that("grid-only radius plot colors bound methods and makes them translucent
   expect_equal(q$labels$fill, "Bound method")
   expect_equal(q$labels$colour, "Number omitted")
 })
+
+test_that("show_grid marks the evaluated grid points", {
+  skip_if_not_installed("ggplot2")
+  bench <- structure(list(results = data.frame(
+    label = "Omit X1", omitted = "X1", n_omitted = 1L,
+    delta_M = .05, delta_K = .18)),
+    class = "jointbounds_l2_radius_benchmarks")
+  gaps <- expand.grid(delta_M = c(0, .1, .2), delta_K = c(.02, .03, .04))
+  band <- structure(list(
+    frontier = data.frame(delta_M = c(0, .1, .2), estimate = c(.03, .03, .02),
+      simultaneous_low = c(.02, .02, .02), simultaneous_high = c(.04, .04, .03)),
+    gaps = gaps, radius_x = "delta_M", radius_y = "delta_K",
+    bound_method = "sharp"), class = "jointbounds_l2_calibration_band")
+  grid_layer <- function(p) Filter(function(d) nrow(d) == 9L &&
+    all(c("x", "y") %in% names(d)) && all(d$shape == 20), ggplot2::ggplot_build(p)$data)
+  expect_length(grid_layer(l2_plot_radius_benchmarks(band, bench, interpolate = FALSE)), 1L)
+  # Off by default for the interpolated drawing, and switchable either way.
+  expect_length(grid_layer(l2_plot_radius_benchmarks(band, bench, uncertainty = "none")), 0L)
+  expect_length(grid_layer(l2_plot_radius_benchmarks(band, bench, interpolate = FALSE,
+    show_grid = FALSE)), 0L)
+  expect_length(grid_layer(l2_plot_radius_benchmarks(band, bench, show_grid = TRUE)), 1L)
+  expect_error(l2_plot_radius_benchmarks(band, bench, show_grid = "yes"), "show_grid")
+  # A frontier without a recorded grid warns only when the grid is requested.
+  fr <- structure(data.frame(delta_M = c(0, .1), delta_K = c(.02, .03)),
+    class = c("jointbounds_l2_frontier", "data.frame"),
+    radius_x = "delta_M", radius_y = "delta_K", endpoint = "both", threshold = 0)
+  expect_silent(l2_plot_radius_benchmarks(fr, bench, interpolate = FALSE))
+  expect_warning(l2_plot_radius_benchmarks(fr, bench, interpolate = FALSE,
+    show_grid = TRUE), "evaluated grid")
+  attr(fr, "evaluated_grid") <- gaps
+  expect_length(grid_layer(l2_plot_radius_benchmarks(fr, bench, interpolate = FALSE)), 1L)
+})

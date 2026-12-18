@@ -1,5 +1,6 @@
 test_that("a collapsed SuperLearner ensemble is logged and its console errors attributed", {
   skip_if_not_installed("SuperLearner")
+  old <- options(jointbounds.zero_ensemble = "warn"); on.exit(options(old))
   set.seed(1); n <- 300
   xx <- as.data.frame(matrix(rbinom(n * 4, 1, .5), n, 4))
   names(xx) <- paste0("v", 1:4)
@@ -35,6 +36,7 @@ test_that("a collapsed SuperLearner ensemble is logged and its console errors at
 
 test_that("the console errors reach the warning with their context", {
   skip_if_not_installed("SuperLearner")
+  old <- options(jointbounds.zero_ensemble = "warn"); on.exit(options(old))
   set.seed(2); n <- 200
   xx <- data.frame(a = rbinom(n, 1, .5), b = rbinom(n, 1, .5))
   yy <- rnorm(n) * 1e160
@@ -169,4 +171,19 @@ test_that("a flagged band warns once with the affected grid ids", {
   } else {
     expect_false(any(grepl("grid points have optimizer or learner flags", w)))
   }
+})
+
+test_that("an all-zero SuperLearner ensemble is an error by default, logged for inspection", {
+  skip_if_not_installed("SuperLearner")
+  set.seed(1); n <- 300
+  xx <- as.data.frame(matrix(rbinom(n * 4, 1, .5), n, 4)); names(xx) <- paste0("v", 1:4)
+  yy <- rnorm(n) * 1e160
+  sink <- l2_predictor_sink()
+  expect_error(suppressWarnings(
+    l2_learner_predict(yy, xx, xx, "gaussian", "SuperLearner", c("SL.glm", "SL.mean"),
+      context = "sharp dual mean, arm 0 fold 2 endpoint upper",
+      diagnostic_sink = sink, stage = "second_stage")),
+    "sharp dual mean, arm 0 fold 2 endpoint upper: SuperLearner gave zero weight")
+  tab <- l2_learner_table(sink)
+  expect_equal(tab$status, "zero_ensemble")
 })
