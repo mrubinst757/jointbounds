@@ -45,7 +45,7 @@ l2_predictor_check <- function(x, context, sink = NULL) {
 }
 
 l2_predictor_sink <- function() {
-  z <- new.env(parent=emptyenv()); z$rows <- list(); z
+  z <- new.env(parent=emptyenv()); z$rows <- list(); z$learners <- list(); z
 }
 
 l2_predictor_table <- function(sink) {

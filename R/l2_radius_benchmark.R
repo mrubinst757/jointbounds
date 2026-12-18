@@ -296,6 +296,12 @@ l2_rb_ratio_predict <- function(object, newdata, clip) {
 #' @param point_size Size of omission-benchmark points.
 #' @param alpha Transparency of omission-benchmark points, between zero
 #'   (fully transparent) and one (fully opaque).
+#' @param bound_alpha Transparency of the frontier points and confidence bars
+#'   when `interpolate = FALSE`, between zero and one. Simultaneous bars use
+#'   this value and pointwise bars are somewhat more opaque, so overlapping
+#'   methods stay visible. With `interpolate = FALSE`, each bound method also
+#'   gets its own color and point shape, and omission points are drawn as
+#'   filled circles. Ignored when `interpolate = TRUE`.
 #' @param xlim,ylim Optional increasing two-element axis limits. These zoom the
 #'   display without discarding points used to draw curves and ribbons.
 #' @param color_by Color omission points by their count (default) or by comma-separated omitted variable names.
@@ -309,7 +315,7 @@ l2_plot_radius_benchmarks <- function(frontier, benchmarks,
                                       uncertainty = NULL,
                                       interpolate = TRUE, diagonal = TRUE,
                                       label_points = FALSE, point_size = 3,
-                                      alpha = 1,
+                                      alpha = 1, bound_alpha = .6,
                                       xlim = NULL, ylim = NULL,
                                       color_by = c("number_omitted", "variables_omitted"),
                                       frontier_type = c("auto", "both", "cs", "sharp"), ...) {
@@ -321,6 +327,9 @@ l2_plot_radius_benchmarks <- function(frontier, benchmarks,
   if (!is.numeric(alpha) || length(alpha) != 1L || !is.finite(alpha) ||
       alpha < 0 || alpha > 1)
     stop("alpha must be one finite number between zero and one")
+  if (!is.numeric(bound_alpha) || length(bound_alpha) != 1L ||
+      !is.finite(bound_alpha) || bound_alpha < 0 || bound_alpha > 1)
+    stop("bound_alpha must be one finite number between zero and one")
   for (lim in list(xlim,ylim)) if (!is.null(lim) &&
       (!is.numeric(lim) || length(lim)!=2L || any(!is.finite(lim)) || lim[1]>=lim[2]))
     stop("Axis limits must be NULL or two increasing finite numbers")
@@ -386,6 +395,16 @@ l2_plot_radius_benchmarks <- function(frontier, benchmarks,
   f$.segment <- stats::ave(as.integer(f$.missing), f$.bound, FUN = cumsum)
   f$.line_group <- interaction(f$.object_id, f$.segment, drop = TRUE)
   finite <- f[!f$.missing, , drop = FALSE]
+  grid_only <- !isTRUE(interpolate)
+  # Grid-only drawing gives each bound method its own colour and shape, so
+  # omission points move from colour to the fill of a filled circle.
+  bound_levels <- unique(f$.bound)
+  bound_kind <- vapply(bound_levels, function(b) f$.kind[f$.bound == b][1L],
+                       character(1))
+  bound_colours <- stats::setNames(ifelse(bound_kind == "sharp", "#D55E00",
+    ifelse(bound_kind == "cs", "#0072B2", "grey30")), bound_levels)
+  bound_shapes <- stats::setNames(ifelse(bound_kind == "sharp", 17L,
+    ifelse(bound_kind == "cs", 16L, 15L)), bound_levels)
   p <- ggplot2::ggplot(f, ggplot2::aes(x = delta_M))
   if (isTRUE(diagonal)) p <- p + ggplot2::geom_abline(slope = 1,
     intercept = 0, colour = "grey70", linewidth = .55, linetype = "dashed")
@@ -406,28 +425,37 @@ l2_plot_radius_benchmarks <- function(frontier, benchmarks,
       alpha = if (kind == "simultaneous") .14 else .26, colour = NA)
     else p <- p + ggplot2::geom_errorbar(data = z,
       ggplot2::aes(x = delta_M, ymin = .low, ymax = .high,
-                   group = .bound), inherit.aes = FALSE, colour = "black",
-      width = 0, alpha = if (kind == "simultaneous") .65 else 1)
+                   group = .bound, colour = .bound), inherit.aes = FALSE,
+      width = 0, linewidth = .7,
+      alpha = if (kind == "simultaneous") bound_alpha else
+        min(1, bound_alpha + .3))
   }
   if (isTRUE(interpolate)) p <- p + ggplot2::geom_line(data = finite,
     ggplot2::aes(x = delta_M, y = estimate, linetype = .bound,
                  group = .line_group),
     colour = "black", linewidth = .9, inherit.aes = FALSE)
   else p <- p + ggplot2::geom_point(data = finite,
-    ggplot2::aes(x = delta_M, y = estimate, shape = .bound),
-    colour = "black", inherit.aes = FALSE)
+    ggplot2::aes(x = delta_M, y = estimate, shape = .bound, colour = .bound),
+    size = 2.6, alpha = bound_alpha, inherit.aes = FALSE)
   b <- benchmarks$results
   b$label <- if ("omitted" %in% names(b)) gsub(",", ", ", b$omitted, fixed=TRUE) else
     gsub("+", ", ", b$label, fixed=TRUE)
   b$.point_color <- if (color_by=="number_omitted") factor(b$n_omitted,
     levels=sort(unique(b$n_omitted))) else b$label
-  p <- p + ggplot2::geom_point(data = b,
+  p <- if (grid_only) p + ggplot2::geom_point(data = b,
+    ggplot2::aes(x = delta_M, y = delta_K, fill = .point_color),
+    inherit.aes = FALSE, shape = 21, colour = "grey20", stroke = .5,
+    size = point_size, alpha = alpha) else p + ggplot2::geom_point(data = b,
     ggplot2::aes(x = delta_M, y = delta_K, colour = .point_color),
     inherit.aes = FALSE, size = point_size, alpha = alpha)
-  if (isTRUE(label_points)) p <- p + ggplot2::geom_text(data = b,
+  if (isTRUE(label_points)) p <- p + (if (grid_only) ggplot2::geom_text(data = b,
+    ggplot2::aes(x = delta_M, y = delta_K, label = label),
+    inherit.aes = FALSE, colour = "grey20", nudge_y = .02,
+    check_overlap = TRUE, show.legend = FALSE, size = 3.5) else
+    ggplot2::geom_text(data = b,
     ggplot2::aes(x = delta_M, y = delta_K, label = label, colour = .point_color),
     inherit.aes = FALSE, nudge_y = .02, check_overlap = TRUE,
-    show.legend = FALSE, size = 3.5)
+    show.legend = FALSE, size = 3.5))
   meta <- benchmarks$metadata
   source <- meta$selection_source
   if (is.null(source)) source <- if (!is.null(benchmarks$call$subsets)) "explicit" else
@@ -454,10 +482,19 @@ l2_plot_radius_benchmarks <- function(frontier, benchmarks,
   caption <- paste(strwrap(caption, width = 105), collapse = "\n")
   p <- p + if (isTRUE(interpolate)) ggplot2::labs(linetype = "Bound method") else
     ggplot2::labs(shape = "Bound method")
+  if (grid_only) p <- p +
+    ggplot2::scale_colour_manual(values = bound_colours, name = "Bound method") +
+    ggplot2::scale_shape_manual(values = bound_shapes, name = "Bound method") +
+    ggplot2::scale_fill_viridis_d(option = "D", end = .9,
+      name = if (color_by == "number_omitted") "Number omitted" else
+        "Variables omitted")
+  omission_title <- if (color_by == "number_omitted") "Number omitted" else
+    "Variables omitted"
   p + ggplot2::labs(
     x = expression(delta[M]~":"~"Non-ignorable missingness radius"),
     y = expression(delta[K]~":"~"Confounding radius"),
-    fill = "Bound method", colour = if (color_by=="number_omitted") "Number omitted" else "Variables omitted",
+    fill = if (grid_only) omission_title else "Bound method",
+    colour = if (grid_only) "Bound method" else omission_title,
     caption = caption) + ggplot2::coord_cartesian(xlim=xlim,ylim=ylim) + ggplot2::theme_minimal(base_size = 12) +
     ggplot2::theme(panel.grid.minor = ggplot2::element_blank(),
       legend.position = "bottom", legend.box = "vertical")

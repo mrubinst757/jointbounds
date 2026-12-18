@@ -89,3 +89,16 @@ of every prediction. One possible redundant column set is reported; the choice
 can depend on column order. Older plug-in fitting paths report warnings but do
 not expose this combined table.
 }
+
+\section{Finding problem grid points}{
+\code{learner_diagnostics} has one row per nuisance or second-stage regression
+and grid point: failed library members, whether the SuperLearner ensemble gave
+zero weight to every learner (so the predictions are identically zero), and the
+size of the regression response. \code{dual_diagnostics} keeps the sharp-dual
+optimizer table of every fit. \code{grid_diagnostics} summarises each grid
+point. \code{l2_grid_flags()} returns the points with optimizer or learner flags,
+\code{l2_sharp_summary()} ranks every issue found, and
+\code{l2_inspect_grid_point()} refits one of them and reports the failing
+regression, the optimizer flags and the warnings. An error at any grid point
+stops the run and names the point.
+}

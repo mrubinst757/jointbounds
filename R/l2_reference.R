@@ -38,7 +38,8 @@ l2_reference_scores <- function(data, Y, A, C, id, splits) {
   }
   scores <- list(plugin=plugin,aipw=aipw)
   list(scores=scores, estimates=vapply(scores,mean,numeric(1)),
-    predictor_diagnostics=unique(do.call(rbind,lapply(splits, `[[`, "predictor_diagnostics"))))
+    predictor_diagnostics=unique(do.call(rbind,lapply(splits, `[[`, "predictor_diagnostics"))),
+    learner_diagnostics=unique(do.call(rbind,lapply(splits, `[[`, "learner_diagnostics"))))
 }
 
 l2_get_reference <- function(fit, signature) {

@@ -175,6 +175,7 @@ l2_cs_crossfit <- function(data, Y, A, C, X, delta = c(1, 1),
           sl_lib_prop, sl_lib_miss, sl_lib_outcome, propensity_clip = propensity_clip, response_clip = response_clip,
           learner_fallback = learner_fallback, context = paste("fold",v))
       l2_add_predictor_table(predictor_checks,ns$predictor_diagnostics)
+      l2_add_learner_table(predictor_checks,ns$learner_diagnostics)
       if (!controlled_error) {
         if (moment_strategy == "three_way") {
           nonfit_id <- which(nonfit)
@@ -350,6 +351,7 @@ l2_cs_crossfit <- function(data, Y, A, C, X, delta = c(1, 1),
        call = match.call())
   out$moment_diagnostics <- do.call(rbind, regularity)
   out$predictor_diagnostics <- l2_predictor_table(predictor_checks)
+  out$learner_diagnostics <- l2_learner_table(predictor_checks)
   out$parameters$learner_fallback <- learner_fallback
   out$parameters$second_stage_method <- requested_second_stage_method
   out$parameters$sl_lib_second_stage <- second_stage_library

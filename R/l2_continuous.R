@@ -1279,14 +1279,28 @@ print.jointbounds_l2_grid <- function(x, ...) {
 #' @param endpoint Use both compatibility inequalities by default. Select
 #'   `"lower"` or `"upper"` only for a one-sided endpoint crossing.
 #' @param plot Draw the frontier before returning it.
+#' @param interpolate If `FALSE` (the default), each reported radius is an
+#'   evaluated grid value: the first one at which the threshold is inside the
+#'   interval. If `TRUE`, the crossing is instead located by straight lines
+#'   between the two adjacent grid values and the reported radius (and the
+#'   endpoints there) replace the grid values. Interpolated values are not
+#'   evaluated points and are descriptive only.
 #' @return A data frame containing the first threshold crossing for each value
 #'   of the missingness radius and method. This is descriptive inversion; use
-#'   l2_tipping_band() for finite-grid confidence limits. Crossings are linearly interpolated between grid
-#'   points; groups that do not tip are retained with `tipped_on_grid = FALSE`.
+#'   l2_tipping_band() for finite-grid confidence limits. By default each
+#'   crossing is an evaluated grid value, so it is the smallest evaluated
+#'   radius that tips and the true crossing lies in the cell below it. With
+#'   `interpolate = TRUE` crossings are linearly interpolated between grid
+#'   points and flagged `interpolated`. Groups that do not tip are retained with
+#'   `tipped_on_grid = FALSE`.
 #' @export
 l2_tipping_frontier <- function(x, threshold = 0,
-                                endpoint = c("both", "lower", "upper"), plot = FALSE) {
+                                endpoint = c("both", "lower", "upper"), plot = FALSE,
+                                interpolate = FALSE) {
   endpoint <- match.arg(endpoint)
+  if (!is.logical(interpolate) || length(interpolate) != 1L || is.na(interpolate))
+    stop("interpolate must be TRUE or FALSE")
+  if (interpolate) warning("Linear interpolation is descriptive: the reported radii are not evaluated grid points.", call. = FALSE)
   d <- if (inherits(x, "jointbounds_l2_grid")) x$results else x
   radius_x <- if ("delta_M" %in% names(d)) "delta_M" else "delta_R"
   radius_y <- if ("delta_K" %in% names(d)) "delta_K" else "delta_A"
@@ -1299,7 +1313,7 @@ l2_tipping_frontier <- function(x, threshold = 0,
     z <- z[order(z[[radius_y]]), , drop = FALSE]
     if (endpoint == "both") {
       v <- l2_frontier_crossing(z[[radius_y]],
-        cbind(z$lower - threshold, threshold - z$upper), interpolate = TRUE)
+        cbind(z$lower - threshold, threshold - z$upper), interpolate = interpolate)
       ans <- z[if (is.na(v)) nrow(z) else which(z[[radius_y]] >= v)[1L], , drop = FALSE]
       ans[[radius_y]] <- v
       ans$tipped_on_grid <- is.finite(v)
@@ -1320,7 +1334,7 @@ l2_tipping_frontier <- function(x, threshold = 0,
     }
     j <- which(hit)[1L]; ans <- z[j, , drop = FALSE]
     ans$tipped_on_grid <- TRUE; ans$interpolated <- FALSE
-    if (j > 1L && is.finite(z[[endpoint]][j - 1L]) &&
+    if (interpolate && j > 1L && is.finite(z[[endpoint]][j - 1L]) &&
         z[[endpoint]][j] != z[[endpoint]][j - 1L]) {
       frac <- (threshold - z[[endpoint]][j - 1L]) /
         (z[[endpoint]][j] - z[[endpoint]][j - 1L])

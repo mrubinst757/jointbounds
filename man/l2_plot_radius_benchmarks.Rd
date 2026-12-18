@@ -13,6 +13,7 @@ l2_plot_radius_benchmarks(
   label_points = FALSE,
   point_size = 3,
   alpha = 1,
+  bound_alpha = 0.6,
   xlim = NULL,
   ylim = NULL,
   color_by = c("number_omitted", "variables_omitted"),
@@ -42,6 +43,13 @@ finite-grid coverage does not imply coverage between grid points.}
 
 \item{alpha}{Transparency of omission-benchmark points, between zero
 (fully transparent) and one (fully opaque).}
+
+\item{bound_alpha}{Transparency of the frontier points and confidence bars
+when \code{interpolate = FALSE}, between zero and one. Simultaneous bars use
+this value and pointwise bars are somewhat more opaque, so overlapping
+methods stay visible. With \code{interpolate = FALSE}, each bound method also
+gets its own color and point shape, and omission points are drawn as
+filled circles. Ignored when \code{interpolate = TRUE}.}
 
 \item{xlim, ylim}{Optional increasing two-element axis limits. These zoom the
 display without discarding points used to draw curves and ribbons.}

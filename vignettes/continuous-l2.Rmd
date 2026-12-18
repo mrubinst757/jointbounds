@@ -322,7 +322,10 @@ row per pair. A consolidated warning lists the affected `grid_id` values, so a
 large surface does not produce a stream of endpoint-specific warnings.
 
 Groups for which the null is not reached have `tipped_on_grid = FALSE` rather
-than being mislabeled with the closest grid point.
+than being mislabeled with the closest grid point. By default each reported
+radius is an evaluated grid value, the smallest evaluated radius at which the
+null is inside the interval; `interpolate = TRUE` instead locates the crossing
+between adjacent grid values, and those values are descriptive only.
 
 For simultaneous rather than pointwise uncertainty, evaluate the cross-fitted
 scores on a common grid and apply the paper's multiplier process:

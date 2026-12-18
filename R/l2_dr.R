@@ -193,6 +193,7 @@ l2_sharp_crossfit <- function(data, Y, A, C, X,
         propensity_clip = propensity_clip, response_clip = response_clip,
         learner_fallback = learner_fallback, context = paste("fold",v))
       l2_add_predictor_table(predictor_checks,ns$predictor_diagnostics)
+      l2_add_learner_table(predictor_checks,ns$learner_diagnostics)
       ns <- split_nonfit(ns)
       bp0 <- l2_basis_split(data, X, basis, tr, nonfit)
       bp <- list(train = bp0$train,
@@ -409,6 +410,7 @@ l2_sharp_crossfit <- function(data, Y, A, C, X,
                 "plug-in intervals condition on fitted nuisances."),
               call = match.call())
   out$predictor_diagnostics <- l2_predictor_table(predictor_checks)
+  out$learner_diagnostics <- l2_learner_table(predictor_checks)
   out$parameters$learner_fallback <- learner_fallback
   out$parameters$second_stage_method <- requested_second_stage_method
   out$parameters$sl_lib_second_stage <- second_stage_library
@@ -476,21 +478,32 @@ l2_superlearner_fit <- function(y, xtrain, xnew, family, library,
 }
 
 l2_learner_predict <- function(y, xtrain, xnew, family, method, library,
-    learner_fallback = c("error", "glm"), context = "nuisance regression", diagnostic_sink = NULL) {
+    learner_fallback = c("error", "glm"), context = "nuisance regression", diagnostic_sink = NULL,
+    stage = "structural") {
   learner_fallback <- match.arg(learner_fallback)
   fallback <- mean(y, na.rm = TRUE)
   if (!length(y) || !is.finite(fallback)) stop(context, ": no usable training outcomes", call. = FALSE)
   l2_predictor_check(xtrain,context,diagnostic_sink)
+  record <- function(status, ...) l2_record_learner(diagnostic_sink,
+    l2_learner_row(context, stage, family, method, library, y, nrow(xnew), status, ...))
   # An intercept-only design or constant response has a defined constant fit.
-  if (!ncol(xtrain) || length(unique(y)) == 1L)
+  if (!ncol(xtrain) || length(unique(y)) == 1L) {
+    record("constant")
     return(rep(fallback, nrow(xnew)))
+  }
+  fell_back <- FALSE; original_error <- character()
   if (method == "SuperLearner") {
     messages <- character()
-    fit <- tryCatch(withCallingHandlers(
+    # SuperLearner prints each failed library member through try(); capture
+    # those lines so they are attributed to this fold/model instead of
+    # reaching the console with no context.
+    captured <- l2_capture_try_output(tryCatch(withCallingHandlers(
       l2_superlearner_fit(y,xtrain,xnew,family,library,context,diagnostic_sink),
       warning = function(w) {
         messages <<- c(messages,conditionMessage(w)); invokeRestart("muffleWarning")
-      }), error = identity)
+      }), error = identity))
+    fit <- captured$value
+    console <- l2_clean_console(captured$lines)
     if (!inherits(fit,"error") && (length(fit$SL.predict) != nrow(xnew) ||
         any(!is.finite(fit$SL.predict))))
       fit <- simpleError("SuperLearner returned nonfinite or incorrectly sized predictions")
@@ -502,24 +515,44 @@ l2_learner_predict <- function(y, xtrain, xnew, family, method, library,
       failed <- c(fit$errorsInCVLibrary,fit$errorsInLibrary)
       if (any(failed %in% TRUE)) messages <- c(messages,
         "SuperLearner reported failed library members; the ensemble uses surviving learners.")
+      weights <- l2_ensemble_weights(fit)
+      collapsed <- length(weights) > 0L && all(weights == 0)
+      if (collapsed) messages <- c(messages,
+        "SuperLearner gave zero weight to every library member, so these predictions are identically zero.")
+      if (length(console)) messages <- c(messages,
+        paste0("learner error: ", console))
       if (length(messages)) warning(context, ": ", paste(unique(messages),collapse="; "),call.=FALSE)
+      record(if (collapsed) "zero_ensemble" else if (any(failed %in% TRUE))
+        "member_failed" else "ok", failed = l2_failed_members(fit, library),
+        weights = weights, console = console, messages = messages)
       return(as.numeric(fit$SL.predict))
     }
-    detail <- paste(unique(c(conditionMessage(fit),messages)),collapse="; ")
+    detail <- paste(unique(c(conditionMessage(fit),messages,console)),collapse="; ")
+    original_error <- detail
     msg <- paste0(context, ": SuperLearner failed [",paste(unlist(library),collapse=", "),
       ", family=",family,", n_train=",length(y),"]. Original error: ",detail)
-    if (learner_fallback == "error") stop(msg,
-      ". No substitute model was fitted. Set learner_fallback = 'glm' to explicitly allow a GLM fallback.",call.=FALSE)
+    if (learner_fallback == "error") {
+      record("error", console = console, messages = detail)
+      stop(msg,
+        ". No substitute model was fitted. Set learner_fallback = 'glm' to explicitly allow a GLM fallback.",call.=FALSE)
+    }
     warning(msg,". Using the explicitly requested GLM fallback.",call.=FALSE)
+    fell_back <- TRUE
   }
   dd <- data.frame(.y = y, xtrain, check.names = FALSE)
   nd <- data.frame(xnew, check.names = FALSE)
   pred <- tryCatch({
     fit <- stats::glm(.y ~ ., data = dd, family = family)
     as.numeric(stats::predict.glm(fit, newdata = nd, type = "response"))
-  },error=function(e) stop(context,": GLM fitting/prediction failed: ",conditionMessage(e),call.=FALSE))
-  if (length(pred)!=nrow(xnew) || any(!is.finite(pred)))
+  },error=function(e) {
+    record("error", messages = conditionMessage(e))
+    stop(context,": GLM fitting/prediction failed: ",conditionMessage(e),call.=FALSE)
+  })
+  if (length(pred)!=nrow(xnew) || any(!is.finite(pred))) {
+    record("error", messages = "GLM returned invalid predictions")
     stop(context,": GLM returned invalid predictions",call.=FALSE)
+  }
+  record(if (fell_back) "fallback_glm" else "glm", messages = original_error)
   pred
 }
 
@@ -543,7 +576,8 @@ l2_split_nuisance <- function(data, Y, A, C, X, tr, te, method,
     out[[paste0("mu", a)]] <- mu
   }
   list(train = lapply(out, `[`, tr), test = lapply(out, `[`, te),
-       predictor_diagnostics = l2_predictor_table(checks))
+       predictor_diagnostics = l2_predictor_table(checks),
+       learner_diagnostics = l2_learner_table(checks))
 }
 
 l2_split_nuisance_oracle_error <- function(data, X, tr, te, rate, scale, sign,
@@ -688,7 +722,7 @@ l2_pseudo_regression <- function(train, X, pseudo, use, test, method, library, l
       " pseudo-outcomes are nonfinite; inspect the corresponding dual fit, ",
       "overlap, and sensitivity radius", call. = FALSE)
   xtr <- train[use, X, drop = FALSE]
-  l2_learner_predict(pseudo, xtr, test[, X, drop = FALSE], "gaussian", method, library, learner_fallback, context, diagnostic_sink)
+  l2_learner_predict(pseudo, xtr, test[, X, drop = FALSE], "gaussian", method, library, learner_fallback, context, diagnostic_sink, stage = "second_stage")
 }
 
 l2_dual_evaluate <- function(y, A, C, a, nuisance, B, delta, par, sigma,

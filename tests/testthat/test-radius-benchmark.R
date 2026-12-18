@@ -136,3 +136,40 @@ test_that("explicit bound methods distinguish multiple frontier objects", {
     c("CS outer frontier", "Sharp sieve approximation frontier"))
   expect_equal(length(unique(p$data$.object_id)), 2L)
 })
+
+test_that("grid-only radius plot colors bound methods and makes them translucent", {
+  skip_if_not_installed("ggplot2")
+  bench <- structure(list(results = data.frame(
+    label = c("Omit X1", "Omit X2"), omitted = c("X1", "X2"), n_omitted = c(1L, 1L),
+    delta_M = c(.05, .12), delta_K = c(.18, .08))),
+    class = "jointbounds_l2_radius_benchmarks")
+  make_band <- function(shift, estimator, bound_method) structure(list(
+    frontier = data.frame(delta_M = c(0, .1, .2), estimate = c(.4, .3, .2) + shift,
+      pointwise_low = c(.35, .25, .15) + shift, pointwise_high = c(.45, .35, .25) + shift,
+      simultaneous_low = c(.32, .22, .12) + shift, simultaneous_high = c(.48, .38, .28) + shift),
+    radius_x = "delta_M", radius_y = "delta_K", endpoint_estimator = estimator,
+    bound_method = bound_method, conf_level = .95),
+    class = "jointbounds_l2_calibration_band")
+  fr <- list(cs = make_band(0, "eif", "cs"), sharp = make_band(.05, "dr", "sharp"))
+  p <- l2_plot_radius_benchmarks(fr, bench, interpolate = FALSE,
+    uncertainty = "both", label_points = TRUE, bound_alpha = .5)
+  b <- ggplot2::ggplot_build(p)
+  # Two bound methods get two different colors, mapped through one scale.
+  cols <- unique(unlist(lapply(b$data, function(d) if ("colour" %in% names(d)) d$colour)))
+  expect_true(all(c("#D55E00", "#0072B2") %in% cols))
+  # Frontier points and simultaneous error bars are translucent.
+  alphas <- unlist(lapply(b$data, function(d) if ("alpha" %in% names(d)) unique(d$alpha)))
+  expect_true(.5 %in% alphas)
+  # Omission points are filled circles; they no longer use the colour scale.
+  pt <- Filter(function(d) "fill" %in% names(d) && all(d$shape == 21), b$data)
+  expect_length(pt, 1L)
+  expect_equal(nrow(pt[[1]]), 2L)
+  expect_equal(p$labels$colour, "Bound method")
+  expect_equal(p$labels$fill, "Number omitted")
+  expect_error(l2_plot_radius_benchmarks(fr, bench, interpolate = FALSE, bound_alpha = 2),
+    "bound_alpha")
+  # The interpolated version keeps its original encoding.
+  q <- l2_plot_radius_benchmarks(fr, bench, interpolate = TRUE, uncertainty = "none")
+  expect_equal(q$labels$fill, "Bound method")
+  expect_equal(q$labels$colour, "Number omitted")
+})

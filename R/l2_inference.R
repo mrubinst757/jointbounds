@@ -141,6 +141,15 @@ l2_multiplier_band <- function(fits, estimator = NULL, B = 1000L,
 #'   `predictor_diagnostics` records fold/model-specific design rank, constant
 #'   predictors, duplicate columns and numerical dependencies. Checks warn
 #'   without removing predictors, including SL.glm internal training subsets.
+#' @section Finding problem grid points:
+#'   `learner_diagnostics` has one row per nuisance or second-stage regression
+#'   and grid point (failed library members, an all-zero SuperLearner ensemble,
+#'   and the size of the regression response). `dual_diagnostics` keeps the
+#'   sharp-dual optimizer table of every fit. `grid_diagnostics` summarises each
+#'   grid point; `l2_grid_flags()` returns the points with optimizer or learner
+#'   flags, `l2_sharp_summary()` ranks every issue found, and
+#'   `l2_inspect_grid_point()` refits one of them and reports what
+#'   went wrong. A failure at any grid point stops the run and names the point.
 #' @export
 l2_sensitivity_band <- function(data, Y, A, C, X, grid,
                                 delta = c(1, 1),
@@ -154,33 +163,22 @@ l2_sensitivity_band <- function(data, Y, A, C, X, grid,
   multiplier <- match.arg(multiplier)
   if (!is.data.frame(grid) || !nrow(grid))
     stop("grid must be a nonempty data frame")
-  pair <- function(row, nm, default) {
-    arm_names <- paste0(nm, c("_0", "_1"))
-    if (all(arm_names %in% names(row)))
-      return(as.numeric(row[1, arm_names]))
-    if (nm %in% names(row)) return(rep(as.numeric(row[[nm]]), 2L))
-    default
-  }
   dots <- list(...)
   if (length(dots) && (is.null(names(dots)) || any(!nzchar(names(dots)))))
     stop("All arguments supplied through ... must be named")
-  merge_args <- function(base, extra) {
-    base[names(extra)] <- NULL
-    c(base, extra)
-  }
   fits <- vector("list", nrow(grid))
   names(fits) <- paste0("grid_", seq_len(nrow(grid)))
   for (i in seq_len(nrow(grid))) {
     row <- grid[i, , drop = FALSE]
-    rr <- pair(row, "delta_R", c(0, 0))
-    aa <- pair(row, "delta_K", pair(row, "delta_A", c(0, 0)))
-    dd <- pair(row, "delta", delta)
-    mm <- pair(row, "delta_M", rr)
-    args <- merge_args(list(data = data, Y = Y, A = A, C = C, X = X,
-      delta = dd, delta_R = rr, delta_A = aa, delta_M = mm,
-      model = model, seed = seed, conf_level = conf_level, nuisance_fit = nuisance_fit), dots)
-    fits[[i]] <- if (bound_method == "cs")
-      do.call(l2_cs_crossfit, args) else do.call(l2_sharp_crossfit, args)
+    args <- l2_grid_point_args(row, data, Y, A, C, X, delta, model, seed,
+                               conf_level, nuisance_fit, dots)
+    fits[[i]] <- tryCatch(
+      if (bound_method == "cs") do.call(l2_cs_crossfit, args) else
+        do.call(l2_sharp_crossfit, args),
+      error = function(e) stop(sprintf(
+        "Grid point %d (%s) failed: %s\nRefit just this point with l2_inspect_grid_point(..., grid = grid, grid_id = %d, bound_method = \"%s\") for a report of the failing regression and optimizer.",
+        i, l2_grid_label(row), conditionMessage(e), i, bound_method),
+        call. = FALSE))
   }
   if (is.null(estimator)) estimator <- if (bound_method == "cs") "eif" else "dr"
   out <- l2_multiplier_band(fits, estimator = estimator, B = B,
@@ -191,6 +189,26 @@ l2_sensitivity_band <- function(data, Y, A, C, X, grid,
     cbind(grid_id=i,z)
   })
   out$predictor_diagnostics <- do.call(rbind,checks)
+  learners <- lapply(seq_along(fits), function(i) {
+    z <- fits[[i]]$learner_diagnostics
+    if (is.null(z) || !nrow(z)) return(NULL)
+    cbind(grid_id = i, z)
+  })
+  out$learner_diagnostics <- do.call(rbind, learners)
+  duals <- lapply(seq_along(fits), function(i) {
+    z <- fits[[i]]$diagnostic_table
+    if (is.null(z) || !nrow(z)) return(NULL)
+    cbind(grid_id = i, z)
+  })
+  out$dual_diagnostics <- do.call(rbind, duals)
+  out$grid_diagnostics <- l2_grid_diagnostics(fits, grid)
+  bad_points <- which(l2_grid_bad(out$grid_diagnostics))
+  if (length(bad_points))
+    warning(sprintf(
+      "%d of %d grid points have optimizer or learner flags (grid_id: %s%s). See l2_grid_flags() and inspect one with l2_inspect_grid_point().",
+      length(bad_points), nrow(grid),
+      paste(utils::head(bad_points, 20L), collapse = ", "),
+      if (length(bad_points) > 20L) ", ..." else ""), call. = FALSE)
   out$grid <- grid
   out$results <- cbind(grid[out$results$grid_id, , drop = FALSE], out$results)
   out$outward <- cbind(grid[out$outward$grid_id, , drop = FALSE], out$outward)

@@ -8,7 +8,8 @@ l2_tipping_frontier(
   x,
   threshold = 0,
   endpoint = c("both", "lower", "upper"),
-  plot = FALSE
+  plot = FALSE,
+  interpolate = FALSE
 )
 }
 \arguments{
@@ -20,12 +21,23 @@ l2_tipping_frontier(
 `"lower"` or `"upper"` only for a one-sided endpoint crossing.}
 
 \item{plot}{Draw the frontier before returning it.}
+
+\item{interpolate}{If `FALSE` (the default), each reported radius is an
+evaluated grid value: the first one at which the threshold is inside the
+interval. If `TRUE`, the crossing is instead located by straight lines
+between the two adjacent grid values and the reported radius (and the
+endpoints there) replace the grid values. Interpolated values are not
+evaluated points and are descriptive only.}
 }
 \value{
 A data frame containing the first threshold crossing for each value
   of the missingness radius and method. This is descriptive inversion; use
-  l2_tipping_band() for finite-grid confidence limits. Crossings are linearly interpolated between grid
-  points; groups that do not tip are retained with `tipped_on_grid = FALSE`.
+  l2_tipping_band() for finite-grid confidence limits. By default each
+  crossing is an evaluated grid value, so it is the smallest evaluated
+  radius that tips and the true crossing lies in the cell below it. With
+  `interpolate = TRUE` crossings are linearly interpolated between grid
+  points and flagged `interpolated`. Groups that do not tip are retained with
+  `tipped_on_grid = FALSE`.
 }
 \description{
 Extract a tipping frontier from an L2 sensitivity grid

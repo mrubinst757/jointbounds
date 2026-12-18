@@ -49,9 +49,14 @@ test_that("fixed-target tipping bands need no estimated benchmark", {
 test_that("tipping requires both endpoints for positive and negative centers", {
   d <- data.frame(delta_M = 0, delta_K = c(0, 1), method = "cs",
     lower = c(-2, -3), upper = c(-1, 1))
-  f <- l2_tipping_frontier(d)
+  expect_warning(f <- l2_tipping_frontier(d, interpolate = TRUE), "descriptive")
   expect_equal(f$delta_K, .5)
   expect_equal(f$upper, 0)
+  # Without interpolation the first evaluated radius with both endpoints
+  # compatible is reported, with its own estimated endpoints.
+  g <- l2_tipping_frontier(d)
+  expect_equal(g$delta_K, 1)
+  expect_equal(g$upper, 1)
   expect_equal(l2_tipping_frontier(d, endpoint = "lower")$delta_K, 0)
 })
 

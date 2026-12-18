@@ -130,10 +130,38 @@ test_that("tipping frontier requires an actual threshold crossing", {
   expect_false(no_tip$tipped_on_grid)
   expect_true(is.na(no_tip$delta_A))
   d$lower <- c(.4, -.2)
+  # Default: the first evaluated radius at which the interval contains the
+  # threshold, never an interpolated value.
   tip <- l2_tipping_frontier(d, threshold = 0)
+  expect_true(tip$tipped_on_grid)
+  expect_false(tip$interpolated)
+  expect_equal(tip$delta_A, .5)
+  expect_equal(tip$lower, -.2)
+  # Explicit interpolation locates the crossing between the two grid values.
+  expect_warning(tip <- l2_tipping_frontier(d, threshold = 0, interpolate = TRUE),
+    "descriptive")
   expect_true(tip$tipped_on_grid)
   expect_true(tip$interpolated)
   expect_equal(tip$delta_A, 1 / 3, tolerance = 1e-10)
+  expect_error(l2_tipping_frontier(d, interpolate = NA), "TRUE or FALSE")
+})
+
+test_that("tipping frontier values are evaluated grid values unless interpolation is requested", {
+  radii <- c(0, .02, .03, .05)
+  d <- data.frame(delta_M = rep(c(0, .1), each = 4), delta_K = rep(radii, 2),
+    method = "cs",
+    lower = c(.30, .10, -.03, -.20, .20, .05, -.10, -.30),
+    upper = c(.60, .70, .80, .90, .70, .80, .90, .95))
+  for (ep in c("both", "lower")) {
+    g <- l2_tipping_frontier(d, endpoint = ep)
+    expect_true(all(g$delta_K %in% radii), info = ep)
+    expect_false(any(g$interpolated))
+  }
+  expect_equal(l2_tipping_frontier(d)$delta_K, c(.03, .03))
+  i <- suppressWarnings(l2_tipping_frontier(d, interpolate = TRUE))
+  expect_false(all(i$delta_K %in% radii))
+  expect_true(all(i$interpolated))
+  expect_equal(i$delta_K[1], .02 + .01 * (.10 / .13), tolerance = 1e-10)
 })
 
 test_that("benchmark tilts calibrate to the advertised L2 radii", {
