@@ -205,3 +205,19 @@ test_that("show_grid marks the evaluated grid points", {
   attr(fr, "evaluated_grid") <- gaps
   expect_length(grid_layer(l2_plot_radius_benchmarks(fr, bench, interpolate = FALSE)), 1L)
 })
+
+test_that("large covariate sets are sampled without enumerating all combinations", {
+  X <- paste0("x", 1:60)
+  set.seed(1)
+  r <- l2_pick_subsets(X, 55L, 4L, "random")
+  expect_length(r, 4L); expect_true(all(lengths(r) == 55L))
+  expect_equal(length(unique(lapply(r, paste, collapse = ","))), 4L)
+  f <- l2_pick_subsets(X, 59L, 3L, "first")
+  expect_equal(f[[1]], X[-60]); expect_equal(f[[2]], X[-59]); expect_equal(f[[3]], X[-58])
+  g <- l2_pick_subsets(X, 3L, 2L, "first")
+  expect_equal(g[[2]], X[c(1, 2, 4)])
+  # Small problems still enumerate exactly.
+  s <- l2_pick_subsets(c("a", "b", "c"), 2L, 10L, "first")
+  expect_length(s, 3L)
+  expect_equal(l2_pick_subsets(X, 0L, 3L), list(character()))
+})

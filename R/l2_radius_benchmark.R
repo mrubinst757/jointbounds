@@ -1,4 +1,41 @@
-#' Estimate covariate-omission benchmarks on the L2 radius scale
+## Select up to `max_per_pz` retained sets of size `k` from X without ever
+# enumerating all choose(length(X), k) combinations, which overflows (and
+# exhausts memory) when X is large. Small problems keep the exact enumeration,
+# so results and random streams are unchanged for them.
+l2_pick_subsets <- function(X, k, max_per_pz, selection = c("random", "first")) {
+  selection <- match.arg(selection)
+  if (k == 0L) return(list(character()))
+  total <- choose(length(X), k)
+  if (total <= 1e5) {
+    cmb <- utils::combn(X, k); nc <- ncol(cmb)
+    take <- seq_len(nc)
+    if (nc > max_per_pz) take <- if (selection == "random")
+      sort(sample.int(nc, max_per_pz)) else seq_len(max_per_pz)
+    return(lapply(take, function(jj) cmb[, jj]))
+  }
+  m <- length(X)
+  if (selection == "first") {
+    idx <- seq_len(k); out <- vector("list", max_per_pz)
+    for (i in seq_len(max_per_pz)) {
+      out[[i]] <- X[idx]
+      j <- k
+      while (j >= 1L && idx[j] == m - k + j) j <- j - 1L
+      if (j < 1L) { out <- out[seq_len(i)]; break }
+      idx[j] <- idx[j] + 1L
+      if (j < k) idx[(j + 1L):k] <- idx[j] + seq_len(k - j)
+    }
+    return(out)
+  }
+  seen <- character(); out <- list()
+  while (length(out) < max_per_pz) {
+    idx <- sort(sample.int(m, k)); key <- paste(idx, collapse = ",")
+    if (key %in% seen) next
+    seen <- c(seen, key); out[[length(out) + 1L]] <- X[idx]
+  }
+  out
+}
+
+' Estimate covariate-omission benchmarks on the L2 radius scale
 #'
 #' Deliberately hides one or more covariates `W = setdiff(X, Z)` and estimates
 #' the missingness and confounding density-ratio radii induced by that omission,
@@ -81,14 +118,8 @@ l2_radius_benchmarks <- function(data, Y, A, C, X, p_z = NULL,
       set.seed(seed)
       subsets <- list()
       for (k in unique(as.integer(p_z))) {
-        cmb <- if (k == 0L) matrix(character(), nrow = 0L, ncol = 1L) else
-          utils::combn(X, k)
-        nc <- ncol(cmb)
-        take <- seq_len(nc)
-        if (nc > max_per_pz) take <- if (subset_selection == "random")
-          sort(sample.int(nc, max_per_pz)) else seq_len(max_per_pz)
-        for (jj in take) subsets[[length(subsets) + 1L]] <- if (k == 0L)
-          character() else cmb[, jj]
+        picked <- l2_pick_subsets(X, k, max_per_pz, subset_selection)
+        for (pp in picked) subsets[[length(subsets) + 1L]] <- pp
       }
     }
   }
