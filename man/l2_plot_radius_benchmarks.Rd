@@ -15,6 +15,8 @@ l2_plot_radius_benchmarks(
   alpha = 1,
   bound_alpha = 0.6,
   show_grid = NULL,
+  footnote = NULL,
+  facet_by = c("none", "number_omitted"),
   xlim = NULL,
   ylim = NULL,
   color_by = c("number_omitted", "variables_omitted"),
@@ -58,6 +60,16 @@ bands were actually computed on. The default (\code{NULL}) shows them when
 \code{interpolate = FALSE} and hides them otherwise. The grid is read from the
 band's \code{gaps} table or the \code{evaluated_grid} attribute of
 \code{l2_tipping_frontier()}; if neither is available a warning is given.}
+
+\item{footnote}{Text for the caption under the plot. \code{NULL} (the default)
+uses the automatic description of how the omission sets were chosen and
+how the frontier is drawn. A single string replaces it entirely, and
+\code{""} or \code{FALSE} removes the caption.}
+
+\item{facet_by}{\code{"none"} (default) draws every omission benchmark in one
+panel. \code{"number_omitted"} gives one panel per number of omitted covariates,
+each showing only the benchmarks with that many omitted and a copy of the
+frontier and bands.}
 
 \item{xlim, ylim}{Optional increasing two-element axis limits. These zoom the
 display without discarding points used to draw curves and ribbons.}

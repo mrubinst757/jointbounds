@@ -339,6 +339,14 @@ l2_rb_ratio_predict <- function(object, newdata, clip) {
 #'   `interpolate = FALSE` and hides them otherwise. The grid is read from the
 #'   band's `gaps` table or the `evaluated_grid` attribute of
 #'   `l2_tipping_frontier()`; if neither is available a warning is given.
+#' @param footnote Text for the caption under the plot. `NULL` (the default)
+#'   uses the automatic description of how the omission sets were chosen and
+#'   how the frontier is drawn. A single string replaces it entirely, and
+#'   `""` or `FALSE` removes the caption.
+#' @param facet_by `"none"` (default) draws every omission benchmark in one
+#'   panel. `"number_omitted"` gives one panel per number of omitted covariates,
+#'   each showing only the benchmarks with that many omitted and a copy of the
+#'   frontier and bands.
 #' @param xlim,ylim Optional increasing two-element axis limits. These zoom the
 #'   display without discarding points used to draw curves and ribbons.
 #' @param color_by Color omission points by their count (default) or by comma-separated omitted variable names.
@@ -353,7 +361,8 @@ l2_plot_radius_benchmarks <- function(frontier, benchmarks,
                                       interpolate = TRUE, diagonal = TRUE,
                                       label_points = FALSE, point_size = 3,
                                       alpha = 1, bound_alpha = .6,
-                                      show_grid = NULL,
+                                      show_grid = NULL, footnote = NULL,
+                                      facet_by = c("none", "number_omitted"),
                                       xlim = NULL, ylim = NULL,
                                       color_by = c("number_omitted", "variables_omitted"),
                                       frontier_type = c("auto", "both", "cs", "sharp"), ...) {
@@ -368,6 +377,10 @@ l2_plot_radius_benchmarks <- function(frontier, benchmarks,
   if (!is.numeric(bound_alpha) || length(bound_alpha) != 1L ||
       !is.finite(bound_alpha) || bound_alpha < 0 || bound_alpha > 1)
     stop("bound_alpha must be one finite number between zero and one")
+  facet_by <- match.arg(facet_by)
+  if (!is.null(footnote) && !isFALSE(footnote) &&
+      (!is.character(footnote) || length(footnote) != 1L || is.na(footnote)))
+    stop("footnote must be NULL, FALSE, or a single string")
   explicit_grid <- !is.null(show_grid)
   if (is.null(show_grid)) show_grid <- !isTRUE(interpolate)
   if (!is.logical(show_grid) || length(show_grid) != 1L || is.na(show_grid))
@@ -505,6 +518,8 @@ l2_plot_radius_benchmarks <- function(frontier, benchmarks,
   b <- benchmarks$results
   b$label <- if ("omitted" %in% names(b)) gsub(",", ", ", b$omitted, fixed=TRUE) else
     gsub("+", ", ", b$label, fixed=TRUE)
+  b$.facet <- factor(paste0(b$n_omitted, " omitted"),
+    levels = paste0(sort(unique(b$n_omitted)), " omitted"))
   b$.point_color <- if (color_by=="number_omitted") factor(b$n_omitted,
     levels=sort(unique(b$n_omitted))) else b$label
   p <- if (grid_only) p + ggplot2::geom_point(data = b,
@@ -545,7 +560,10 @@ l2_plot_radius_benchmarks <- function(frontier, benchmarks,
     " Omission-radius points are descriptive estimates, as we do not quantify uncertainty in these estimates.",
     interpolation_note,
     if (!is.null(grid_pts)) " Small grey dots mark the evaluated (delta_M, delta_K) grid." else "")
-  caption <- paste(strwrap(caption, width = 105), collapse = "\n")
+  caption <- if (is.null(footnote)) paste(strwrap(caption, width = 105),
+      collapse = "\n") else if (isFALSE(footnote) || !nzchar(footnote)) NULL else
+    footnote
+  if (facet_by == "number_omitted") p <- p + ggplot2::facet_wrap(~ .facet)
   p <- p + if (isTRUE(interpolate)) ggplot2::labs(linetype = "Bound method") else
     ggplot2::labs(shape = "Bound method")
   if (grid_only) p <- p +
@@ -577,4 +595,4 @@ plot.jointbounds_l2_radius_benchmarks <- function(x, frontier, ...) {
   l2_plot_radius_benchmarks(frontier = frontier, benchmarks = x, ...)
 }
 
-utils::globalVariables(c(".point_color"))
+utils::globalVariables(c(".point_color", ".facet"))

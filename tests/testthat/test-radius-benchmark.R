@@ -221,3 +221,31 @@ test_that("large covariate sets are sampled without enumerating all combinations
   expect_length(s, 3L)
   expect_equal(l2_pick_subsets(X, 0L, 3L), list(character()))
 })
+
+test_that("footnote overrides the caption and facet_by splits by number omitted", {
+  skip_if_not_installed("ggplot2")
+  bench <- structure(list(results = data.frame(
+    label = c("Omit X1", "Omit X2", "Omit X1+X2"), omitted = c("X1", "X2", "X1,X2"),
+    n_omitted = c(1L, 1L, 2L), delta_M = c(.05, .1, .15), delta_K = c(.03, .04, .05))),
+    class = "jointbounds_l2_radius_benchmarks")
+  band <- structure(list(
+    frontier = data.frame(delta_M = c(0, .1, .2), estimate = c(.03, .03, .02)),
+    radius_x = "delta_M", radius_y = "delta_K", bound_method = "sharp"),
+    class = "jointbounds_l2_calibration_band")
+  p0 <- l2_plot_radius_benchmarks(band, bench, uncertainty = "none")
+  expect_match(p0$labels$caption, "total covariates")
+  expect_equal(l2_plot_radius_benchmarks(band, bench, uncertainty = "none",
+    footnote = "My note")$labels$caption, "My note")
+  expect_null(l2_plot_radius_benchmarks(band, bench, uncertainty = "none",
+    footnote = "")$labels$caption)
+  expect_null(l2_plot_radius_benchmarks(band, bench, uncertainty = "none",
+    footnote = FALSE)$labels$caption)
+  expect_error(l2_plot_radius_benchmarks(band, bench, footnote = 3), "footnote")
+  expect_s3_class(p0$facet, "FacetNull")
+  p <- l2_plot_radius_benchmarks(band, bench, uncertainty = "none",
+    interpolate = FALSE, facet_by = "number_omitted")
+  expect_s3_class(p$facet, "FacetWrap")
+  b <- ggplot2::ggplot_build(p)
+  expect_equal(length(unique(b$layout$layout$PANEL)), 2L)
+  expect_error(l2_plot_radius_benchmarks(band, bench, facet_by = "bad"))
+})
