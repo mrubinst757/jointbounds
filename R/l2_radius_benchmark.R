@@ -551,7 +551,8 @@ l2_plot_radius_benchmarks <- function(frontier, benchmarks,
         " total covariates available for the full analysis. For each specified number omitted, we selected up to ",
         meta$max_per_pz, " omission sets ",
         if (identical(meta$subset_selection,"random")) "at random." else "in lexicographic order.")
-  interpolation_note <- if (isTRUE(interpolate) && all(has_band) &&
+  interpolation_note <- if (any(vapply(objects, function(z) isTRUE(z$continuous), logical(1))))
+    " Continuous tipping limits apply at evaluated missingness radii only. Horizontal connections are descriptive." else if (isTRUE(interpolate) && all(has_band) &&
       uncertainty != "none")
     " The frontier and corresponding confidence bands are interpolated between grid points." else
     if (isTRUE(interpolate)) " The frontier is interpolated between grid points." else

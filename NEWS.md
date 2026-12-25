@@ -1,3 +1,7 @@
+# jointbounds 0.4.13
+
+- Use l2_tipping_band(..., continuous = TRUE) for conservative continuous confounding-radius limits from the existing grid bands. Grid inference remains the default.
+
 # jointbounds 0.4.12
 
 - Tipping bands inherit the surface bootstrap settings and expose grid-only crossings in $grid_frontier. The upper limit requires both inner inequalities at the same radius. Surface bands expose $inward with an empty-interval flag.

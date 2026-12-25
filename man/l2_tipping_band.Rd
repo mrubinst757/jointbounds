@@ -4,10 +4,12 @@
 \alias{l2_tipping_band}
 \title{Confidence bands for a fixed-target tipping frontier}
 \usage{
-l2_tipping_band(surface, threshold = 0, ...)
+l2_tipping_band(surface, threshold = 0, ..., continuous = FALSE)
 }
 \arguments{
 \item{surface}{Output from `l2_sensitivity_band(..., keep_fits = TRUE)`.}
+
+\item{continuous}{Use shape-based continuous confounding-radius limits.}
 
 \item{threshold}{Fixed target, usually zero.}
 
@@ -32,4 +34,16 @@ at that radius. NA for the high limit means no finite upper limit was
 established on the grid. The frontier table may instead show descriptive
 interpolation if requested. Bootstrap settings default to those stored
 in the surface unless explicitly overridden.
+
+Use the continuous option for common radii with all other settings fixed.
+At each evaluated missingness radius the low limit is the largest
+confounding radius ruled out by the outer band, or zero if none is
+ruled out. The high limit uses the first joint inward crossing after
+linear interpolation in squared confounding radius. NA indicates no
+finite upper limit. Coverage relies on valid grid bands and a nested
+population interval with convex lower and concave upper endpoints in
+the squared budget. The chord estimate is descriptive and can have
+approximation error on a fixed grid. Horizontal connections are descriptive.
+The continuous limits are in frontier and continuous_frontier, with
+the original crossings retained in grid_frontier.
 }

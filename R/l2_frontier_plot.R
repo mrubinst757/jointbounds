@@ -23,6 +23,7 @@ l2_plot_frontier <- function(x, uncertainty = NULL, interpolate = TRUE,
                              facet = FALSE, points = TRUE) {
   if (!requireNamespace("ggplot2", quietly = TRUE))
     stop("Plotting frontiers requires the suggested package ggplot2")
+  if (missing(interpolate) && isTRUE(x$continuous)) interpolate <- FALSE
   band <- inherits(x, "jointbounds_l2_calibration_band")
   if (band) {
     d <- x$frontier; rx <- x$radius_x; ry <- x$radius_y
@@ -78,7 +79,9 @@ l2_plot_frontier <- function(x, uncertainty = NULL, interpolate = TRUE,
       "pointwise and simultaneous" else uncertainty, " frontier intervals",
       if (uncertainty == "both") " (darker: pointwise)" else "")
   p + ggplot2::labs(x = rx, y = ry, colour = "Frontier", fill = "Frontier",
-    subtitle = subtitle, caption = if (isTRUE(interpolate))
+    subtitle = subtitle, caption = if (isTRUE(x$continuous))
+      paste("Continuous confounding-radius limits at evaluated missingness radii.",
+            "Chord estimates and any horizontal connections are descriptive.") else if (isTRUE(interpolate))
       "Lines and ribbons between grid points are descriptive; between-grid coverage is not established." else
       "Evaluated grid points only; missing crossings are beyond the evaluated grid.") +
     ggplot2::theme_minimal(base_size = 12)

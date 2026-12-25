@@ -30,6 +30,46 @@ l2_frontier_crossing <- function(x, y, interpolate = FALSE) {
   NA_real_
 }
 
+# The two oriented gaps L - c and c - U are convex in the K budget.
+# Only the inward chords certify inclusion. Exclusion uses nesting.
+l2_continuous_tipping <- function(out) {
+  rx <- out$radius_x
+  ry <- out$radius_y
+  if (!rx %in% c("delta_M", "delta_R") || !ry %in% c("delta_K", "delta_A"))
+    stop("Continuous tipping requires a fixed missingness radius and a common confounding radius")
+  ans <- out$grid_frontier
+  for (i in seq_len(nrow(ans))) {
+    z <- out$gaps[out$gaps[[rx]] == ans[[rx]][i], , drop = FALSE]
+    s <- sort(unique(z[[ry]]))
+    gaps <- function(column) {
+      vapply(c("lower", "upper"), function(ep) {
+        r <- z[z$endpoint == ep, , drop = FALSE]
+        r[[column]][match(s, r[[ry]])]
+      }, numeric(length(s)))
+    }
+    # Preserve two columns for singleton slices.
+    crossing <- function(column)
+      sqrt(l2_frontier_crossing(s^2, gaps(column), interpolate = TRUE))
+    ans$estimate[i] <- crossing("gap")
+    for (kind in c("pointwise", "simultaneous")) {
+      low <- paste0(kind, "_low")
+      high <- paste0(kind, "_high")
+      excluded <- matrix(gaps(low), nrow = length(s)) > 0
+      lo <- max(c(0, s[rowSums(excluded) > 0]))
+      hi <- crossing(high)
+      if (is.finite(hi) && hi < lo) {
+        warning("Inconsistent ", kind, " bands at ", rx, " = ", ans[[rx]][i],
+                "; reporting the uninformative interval [0, Inf).", call. = FALSE)
+        lo <- 0
+        hi <- NA_real_
+      }
+      ans[[low]][i] <- lo
+      ans[[high]][i] <- hi
+    }
+  }
+  ans
+}
+
 #' Confidence bands for a fixed-target tipping frontier
 #'
 #' Inverts both endpoint contrast bands for a fixed, nonestimated target.
@@ -46,13 +86,26 @@ l2_frontier_crossing <- function(x, y, interpolate = FALSE) {
 #' interpolation if requested. Bootstrap settings default to those stored
 #' in the surface unless explicitly overridden.
 #' @param surface Output from `l2_sensitivity_band(..., keep_fits = TRUE)`.
+#'
+#' Use the continuous option for common radii with all other settings fixed.
+#' At each evaluated missingness radius the low limit is the largest
+#' confounding radius ruled out by the outer band, or zero if none is
+#' ruled out. The high limit uses the first joint inward crossing after
+#' linear interpolation in squared confounding radius. NA indicates no
+#' finite upper limit. Coverage relies on valid grid bands and a nested
+#' population interval with convex lower and concave upper endpoints in
+#' the squared budget. The chord estimate is descriptive and can have
+#' approximation error on a fixed grid. Horizontal connections are descriptive.
+#' The continuous limits are in frontier and continuous_frontier, with
+#' the original crossings retained in grid_frontier.
+#' @param continuous Use shape-based continuous confounding-radius limits.
 #' @param threshold Fixed target, usually zero.
 #' @param ... Arguments to `l2_calibration_band()`, such as `B`, `conf_level`,
 #'   `radius_x`, `radius_y`, and `interpolate`. Both endpoints are always used.
 #' @return A calibration-band object with `target_type = "fixed"`. The
 #'   `compatibility` table contains estimated, inner, and outer grid sets.
 #' @export
-l2_tipping_band <- function(surface, threshold = 0, ...) {
+l2_tipping_band <- function(surface, threshold = 0, ..., continuous = FALSE) {
   if (length(threshold) != 1L || !is.finite(threshold))
     stop("threshold must be one finite number")
   if (is.null(surface$fits) || !length(surface$fits))
@@ -64,6 +117,29 @@ l2_tipping_band <- function(surface, threshold = 0, ...) {
     target_scores = list(`1_aipw` = numeric(n)), fixed_target = TRUE),
     class = "jointbounds_l2_benchmarks")
   dots <- list(...)
+  if (!is.logical(continuous) || length(continuous) != 1L || is.na(continuous))
+    stop("continuous must be TRUE or FALSE")
+  if (continuous) {
+    if (isTRUE(dots$interpolate))
+      stop("Use continuous = TRUE without descriptive interpolate = TRUE")
+    grid <- surface$grid
+    rx <- if (identical(surface$model, "separated")) "delta_R" else "delta_M"
+    ry <- if ("delta_K" %in% names(grid)) "delta_K" else "delta_A"
+    if (!all(c(rx, ry) %in% names(grid)) ||
+        (!is.null(dots$radius_x) && !identical(dots$radius_x, rx)) ||
+        (!is.null(dots$radius_y) && !identical(dots$radius_y, ry)) ||
+        any(grepl("^delta_(M|R|A|K)_[01]$", names(grid))))
+      stop("Continuous tipping requires common missingness and confounding radii")
+    if (anyDuplicated(grid[c(rx, ry)]) ||
+        !all(vapply(grid[c(rx, ry)], function(v)
+          is.numeric(v) && all(is.finite(v) & v >= 0), logical(1))))
+      stop("Supply unique pairs of finite, nonnegative radii")
+    for (nm in intersect(c("delta", "delta_0", "delta_1"), names(grid)))
+      if (length(unique(grid[[nm]])) > 1L)
+        stop("Hold the prevalence cap fixed for continuous tipping")
+    dots$radius_x <- rx
+    dots$radius_y <- ry
+  }
   if (any(names(dots) %in% c("calibration", "alpha", "active_endpoint",
                              "benchmark_estimator", "benchmarks")))
     stop("Tipping bands use a fixed target and both endpoints")
@@ -92,6 +168,16 @@ l2_tipping_band <- function(surface, threshold = 0, ...) {
   }
   out$grid_frontier <- grid_frontier
   if (!out$interpolate) out$frontier <- grid_frontier
+  out$continuous <- continuous
+  if (continuous) {
+    if (any(!is.finite(as.matrix(out$gaps[c("gap", "pointwise_low",
+          "pointwise_high", "simultaneous_low", "simultaneous_high")]))))
+      stop("Continuous tipping requires finite grid estimates and bands")
+    out$continuous_frontier <- l2_continuous_tipping(out)
+    out$frontier <- out$continuous_frontier
+    out$inference_note <- paste("Continuous tipping limits at evaluated missingness radii.",
+      "The chord estimate is descriptive. NA upper limits are unbounded.")
+  }
   out$target_type <- "fixed"
   out$threshold <- threshold
   out$call <- match.call()

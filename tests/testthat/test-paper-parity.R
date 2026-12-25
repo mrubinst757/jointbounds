@@ -127,3 +127,46 @@ test_that("inner crossings require both inward inequalities at the same radius",
   f$fits[[4]]$ate$estimate <- c(-1, 1) * s$critical_value * s$results$se[1]
   expect_equal(l2_tipping_band(f)$frontier$simultaneous_high, 3)
 })
+
+test_that("continuous tipping inverts inward chords in squared radii", {
+  f <- make_paper_band_fixture()$surface
+  f$grid$delta_K <- c(1, 3)
+  for (method in c("cs", "sharp")) {
+    f$bound_method <- method
+    z <- l2_tipping_band(f, B = 199, seed = 9, continuous = TRUE,
+                         endpoint_estimator = "eif")
+    expect_equal(z$grid_frontier$estimate, 3)
+    expect_equal(z$frontier$estimate, sqrt(5))
+    for (k in c("pointwise", "simultaneous")) {
+      expect_equal(z$frontier[[paste0(k, "_low")]], 1)
+      high <- paste0(k, "_high")
+      h <- z$gaps[[high]][z$gaps$endpoint == "lower"]
+      expect_equal(z$frontier[[high]], sqrt(1 + 8*h[1]/(h[1]-h[2])))
+    }
+    expect_equal(z$frontier, z$continuous_frontier)
+  }
+  f$bound_method <- "cs"
+  b <- l2_tipping_band(f, threshold = 1, continuous = TRUE, B = 99)
+  expect_equal(b$frontier$simultaneous_low, 0)
+  expect_gt(b$frontier$simultaneous_high, 1)
+  b <- l2_tipping_band(f, threshold = 10, continuous = TRUE, B = 99)
+  expect_equal(b$frontier$simultaneous_low, 3)
+  expect_true(is.na(b$frontier$simultaneous_high))
+  expect_error(l2_tipping_band(f, continuous = TRUE, interpolate = TRUE), "interpolate")
+  f$grid$delta_K <- c(1, 1)
+  expect_error(l2_tipping_band(f, continuous = TRUE), "unique")
+})
+
+test_that("continuous limits handle unsorted slices, singleton rows and both gaps", {
+  f <- make_paper_band_fixture()$surface
+  f$grid <- data.frame(delta_M = c(0, .1, 0), delta_K = c(1, .5, 0))
+  f$fits <- f$fits[c(2, 2, 1)]
+  z <- l2_tipping_band(f, B = 99, continuous = TRUE)
+  expect_equal(z$frontier$estimate, c(sqrt(.5), .5))
+  expect_equal(z$frontier$simultaneous_high[2], .5)
+  expect_equal(z$frontier$simultaneous_low, c(0, 0))
+  g <- z$gaps
+  z$gaps$simultaneous_high <- ifelse(g$delta_M > 0, 0,
+    ifelse(g$endpoint == "lower", .25-g$delta_K, .75-g$delta_K))
+  expect_equal(l2_continuous_tipping(z)$simultaneous_high, c(sqrt(.75), .5))
+})
