@@ -87,25 +87,25 @@ l2_continuous_tipping <- function(out) {
 #' in the surface unless explicitly overridden.
 #' @param surface Output from `l2_sensitivity_band(..., keep_fits = TRUE)`.
 #'
-#' Use the continuous option for common radii with all other settings fixed.
-#' At each evaluated missingness radius the low limit is the largest
-#' confounding radius ruled out by the outer band, or zero if none is
-#' ruled out. The high limit uses the first joint inward crossing after
-#' linear interpolation in squared confounding radius. NA indicates no
-#' finite upper limit. Coverage relies on valid grid bands and a nested
-#' population interval with convex lower and concave upper endpoints in
-#' the squared budget. The chord estimate is descriptive and can have
-#' approximation error on a fixed grid. Horizontal connections are descriptive.
-#' The continuous limits are in frontier and continuous_frontier, with
-#' the original crossings retained in grid_frontier.
-#' @param continuous Use shape-based continuous confounding-radius limits.
+#' Continuous inference is the default for common radii with all other
+#' settings and any balance functions held fixed. At each missingness radius,
+#' nesting gives a lower limit from the largest excluded confounding radius
+#' (or zero). Inward chords in squared confounding radius give the upper limit.
+#' Simultaneous limits are tightened across rows by nesting. Use l2_tipping_at()
+#' for intermediate missingness radii. Its lower limit uses the next row and
+#' its upper limit uses convexity of the squared frontier in squared missingness
+#' radius. This relies on valid simultaneous grid bands. NA for an upper limit
+#' means no finite certificate. Chord estimates are descriptive.
+#' Use continuous = FALSE for grid crossings only. Explicit interpolate = TRUE
+#' retains the legacy descriptive option when continuous is omitted.
+#' @param continuous Use continuous tipping limits on both axes (default).
 #' @param threshold Fixed target, usually zero.
 #' @param ... Arguments to `l2_calibration_band()`, such as `B`, `conf_level`,
 #'   `radius_x`, `radius_y`, and `interpolate`. Both endpoints are always used.
 #' @return A calibration-band object with `target_type = "fixed"`. The
 #'   `compatibility` table contains estimated, inner, and outer grid sets.
 #' @export
-l2_tipping_band <- function(surface, threshold = 0, ..., continuous = FALSE) {
+l2_tipping_band <- function(surface, threshold = 0, ..., continuous = TRUE) {
   if (length(threshold) != 1L || !is.finite(threshold))
     stop("threshold must be one finite number")
   if (is.null(surface$fits) || !length(surface$fits))
@@ -117,6 +117,7 @@ l2_tipping_band <- function(surface, threshold = 0, ..., continuous = FALSE) {
     target_scores = list(`1_aipw` = numeric(n)), fixed_target = TRUE),
     class = "jointbounds_l2_benchmarks")
   dots <- list(...)
+  if (missing(continuous) && isTRUE(dots$interpolate)) continuous <- FALSE
   if (!is.logical(continuous) || length(continuous) != 1L || is.na(continuous))
     stop("continuous must be TRUE or FALSE")
   if (continuous) {
@@ -173,9 +174,9 @@ l2_tipping_band <- function(surface, threshold = 0, ..., continuous = FALSE) {
     if (any(!is.finite(as.matrix(out$gaps[c("gap", "pointwise_low",
           "pointwise_high", "simultaneous_low", "simultaneous_high")]))))
       stop("Continuous tipping requires finite grid estimates and bands")
-    out$continuous_frontier <- l2_continuous_tipping(out)
+    out$continuous_frontier <- l2_tighten_tipping(l2_continuous_tipping(out))
     out$frontier <- out$continuous_frontier
-    out$inference_note <- paste("Continuous tipping limits at evaluated missingness radii.",
+    out$inference_note <- paste("Use l2_tipping_at() for simultaneous limits between missingness radii.",
       "The chord estimate is descriptive. NA upper limits are unbounded.")
   }
   out$target_type <- "fixed"

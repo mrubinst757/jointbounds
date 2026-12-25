@@ -418,7 +418,23 @@ Cross-fitted CS and sharp results return `influence_covariance` and
 `moment_diagnostics` flags nonpositive required estimated moments and truncation;
 ordinary smooth inference is not justified at these boundaries. See
 [THEORY_AUDIT.md](THEORY_AUDIT.md) for the complete functionality map and limits.
-Set `interpolate = TRUE` in `l2_calibration_band()` or `l2_tipping_band()` to interpolate crossings. This emits a warning that coverage between evaluated grid points is not guaranteed; the default remains `FALSE`.
+For fixed targets, continuous inference is the default. Keep the same basis and
+other settings across the grid, with common sensitivity radii across arms.
+
+```r
+tip <- l2_tipping_band(surface)
+tip$frontier                         # continuous crossings at fitted rows
+tip$grid_frontier                    # original grid target
+r <- range(tip$frontier$delta_M)
+l2_tipping_at(tip, seq(r[1], r[2], length.out = 101))
+```
+
+The simultaneous limits use nesting and convexity in squared radii. Between
+rows the lower limit uses the row to the right, and the squared upper limit
+is interpolated linearly in squared missingness radius. NA for an upper limit
+means no finite certificate. Estimates are descriptive. Use `continuous = FALSE`
+to target grid crossings. The separate `interpolate = TRUE` option requests
+legacy descriptive crossings. Estimated-target calibration remains grid-based.
 
 ## CS sample splitting
 
@@ -475,11 +491,11 @@ Formulas must include an intercept and only covariates in `X`; `~ .` means X.
 Cross-fitting learns spline knots, polynomial transformations, and scaling on
 the training fold. Richer bases may improve approximation but complicate fitting.
 
-Plot interpolation connects crossings and interval endpoints along the horizontal
-radius. To interpolate crossings along the vertical radius as well, use
-`l2_tipping_band(fit, interpolate = TRUE)` or the calibration-band equivalent.
-Neither interpolation establishes between-grid coverage. Missing crossings remain
-gaps, without extrapolation. Overlaying bands does not create simultaneous
+The continuous tipping ribbon displays conservative simultaneous limits.
+Use `l2_tipping_at(tip, radius)` for exact numerical limits at requested
+missingness radii. Pointwise intervals stay at the fitted rows. Ordinary
+lines between estimates and interpolated calibration curves are descriptive.
+Overlaying bands does not create simultaneous
 coverage across benchmarks: request `simultaneous_scope = "all_benchmarks"`
 when constructing the calibration band.
 

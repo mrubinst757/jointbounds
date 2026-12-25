@@ -320,9 +320,10 @@ l2_rb_ratio_predict <- function(object, newdata, clip) {
 #' @param uncertainty Show `"simultaneous"`, `"pointwise"`, `"both"`, or no
 #'   frontier uncertainty. The default is simultaneous for band objects and
 #'   none for point-estimate frontier objects.
-#' @param interpolate Connect finite frontier estimates and bands between
-#'   evaluated horizontal grid values. Such connections are descriptive;
-#'   finite-grid coverage does not imply coverage between grid points.
+#' @param interpolate Draw continuous tipping bands using nesting and convexity.
+#'   Pointwise intervals are shown only at evaluated rows for these bands.
+#'   Other connections, including lines joining point estimates, are descriptive.
+#'   Use FALSE for points and error bars only.
 #' @param diagonal Add the equal-radius reference line.
 #' @param point_size Size of omission-benchmark points.
 #' @param alpha Transparency of omission-benchmark points, between zero
@@ -423,6 +424,7 @@ l2_plot_radius_benchmarks <- function(frontier, benchmarks,
       ifelse(d$.kind=="cs","CS outer frontier",object_names[j]))
     if (any(d$.kind=="unknown") && !nzchar(object_names[j]))
       d$.bound[d$.kind=="unknown"] <- "Bound frontier (method unspecified)"
+    d$.continuous <- isTRUE(z$continuous)
     d$.object_id <- j
     rows[[j]] <- d
   }
@@ -492,12 +494,24 @@ l2_plot_radius_benchmarks <- function(frontier, benchmarks,
     low <- paste0(kind, "_low"); high <- paste0(kind, "_high")
     z <- f
     z$.low <- z[[low]]; z$.high <- z[[high]]
+    shaped <- isTRUE(interpolate) && any(z$.continuous)
+    if (shaped && kind == "simultaneous") {
+      pieces <- split(z, z$.object_id)
+      z <- do.call(rbind, lapply(pieces, function(q) {
+        if (q$.continuous[1L] && nrow(q) > 1L)
+          return(l2_tipping_ribbon(q, "delta_M"))
+        q$.panel <- 0L
+        q
+      }))
+    }
     z$.band_missing <- !is.finite(z$.low) | !is.finite(z$.high)
     z$.band_segment <- stats::ave(as.integer(z$.band_missing), z$.bound,
       FUN = cumsum)
     z$.band_group <- interaction(z$.object_id, z$.band_segment, drop = TRUE)
+    if (shaped && kind == "simultaneous")
+      z$.band_group <- interaction(z$.band_group, z$.panel, drop = TRUE)
     z <- z[!z$.band_missing, , drop = FALSE]
-    if (isTRUE(interpolate)) p <- p + ggplot2::geom_ribbon(data = z,
+    if (isTRUE(interpolate) && !(shaped && kind == "pointwise")) p <- p + ggplot2::geom_ribbon(data = z,
       ggplot2::aes(x = delta_M, ymin = .low, ymax = .high, fill = .bound,
                    group = .band_group), inherit.aes = FALSE,
       alpha = if (kind == "simultaneous") .14 else .26, colour = NA)
@@ -552,7 +566,7 @@ l2_plot_radius_benchmarks <- function(frontier, benchmarks,
         meta$max_per_pz, " omission sets ",
         if (identical(meta$subset_selection,"random")) "at random." else "in lexicographic order.")
   interpolation_note <- if (any(vapply(objects, function(z) isTRUE(z$continuous), logical(1))))
-    " Continuous tipping limits apply at evaluated missingness radii only. Horizontal connections are descriptive." else if (isTRUE(interpolate) && all(has_band) &&
+    " Continuous tipping bands use nesting and convexity. Pointwise intervals apply only at evaluated rows. Frontier estimates are descriptive." else if (isTRUE(interpolate) && all(has_band) &&
       uncertainty != "none")
     " The frontier and corresponding confidence bands are interpolated between grid points." else
     if (isTRUE(interpolate)) " The frontier is interpolated between grid points." else

@@ -4,12 +4,12 @@
 \alias{l2_tipping_band}
 \title{Confidence bands for a fixed-target tipping frontier}
 \usage{
-l2_tipping_band(surface, threshold = 0, ..., continuous = FALSE)
+l2_tipping_band(surface, threshold = 0, ..., continuous = TRUE)
 }
 \arguments{
 \item{surface}{Output from `l2_sensitivity_band(..., keep_fits = TRUE)`.}
 
-\item{continuous}{Use shape-based continuous confounding-radius limits.}
+\item{continuous}{Use continuous tipping limits on both axes (default).}
 
 \item{threshold}{Fixed target, usually zero.}
 
@@ -35,15 +35,15 @@ established on the grid. The frontier table may instead show descriptive
 interpolation if requested. Bootstrap settings default to those stored
 in the surface unless explicitly overridden.
 
-Use the continuous option for common radii with all other settings fixed.
-At each evaluated missingness radius the low limit is the largest
-confounding radius ruled out by the outer band, or zero if none is
-ruled out. The high limit uses the first joint inward crossing after
-linear interpolation in squared confounding radius. NA indicates no
-finite upper limit. Coverage relies on valid grid bands and a nested
-population interval with convex lower and concave upper endpoints in
-the squared budget. The chord estimate is descriptive and can have
-approximation error on a fixed grid. Horizontal connections are descriptive.
-The continuous limits are in frontier and continuous_frontier, with
-the original crossings retained in grid_frontier.
+Continuous inference is the default for common radii with all other
+settings and any balance functions held fixed. At each missingness radius,
+nesting gives a lower limit from the largest excluded confounding radius
+(or zero). Inward chords in squared confounding radius give the upper limit.
+Simultaneous limits are tightened across rows by nesting. Use l2_tipping_at()
+for intermediate missingness radii. Its lower limit uses the next row and
+its upper limit uses convexity of the squared frontier in squared missingness
+radius. This relies on valid simultaneous grid bands. NA for an upper limit
+means no finite certificate. Chord estimates are descriptive.
+Use continuous = FALSE for grid crossings only. Explicit interpolate = TRUE
+retains the legacy descriptive option when continuous is omitted.
 }

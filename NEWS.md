@@ -1,3 +1,7 @@
+# jointbounds 0.4.14
+
+- Continuous tipping limits are now the default. Evaluate simultaneous bands between missingness radii with l2_tipping_at(). Use continuous = FALSE for the original grid target.
+
 # jointbounds 0.4.13
 
 - Use l2_tipping_band(..., continuous = TRUE) for conservative continuous confounding-radius limits from the existing grid bands. Grid inference remains the default.

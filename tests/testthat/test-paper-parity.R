@@ -34,7 +34,7 @@ test_that("frontier confidence inversion uses the actual grid by default", {
 
 test_that("fixed-target tipping bands need no estimated benchmark", {
   f <- make_paper_band_fixture()
-  b <- l2_tipping_band(f$surface, B = 29)
+  b <- l2_tipping_band(f$surface, B = 29, continuous = FALSE)
   expect_equal(b$frontier$estimate, 1)
   expect_warning(smooth <- l2_tipping_band(f$surface, B = 29, interpolate = TRUE), "coverage between evaluated grid points")
   expect_equal(smooth$frontier$estimate, .5)
@@ -112,7 +112,7 @@ test_that("inner crossings require both inward inequalities at the same radius",
   s <- l2_multiplier_band(f$fits, B = 199, seed = 42, conf_level = .98,
                           multiplier = "normal")
   f[names(s)] <- s
-  b <- l2_tipping_band(f)
+  b <- l2_tipping_band(f, continuous = FALSE)
   expect_equal(unname(b$critical_value), unname(s$critical_value))
   expect_true(s$inward$empty[2])
   expect_equal(b$compatibility$simultaneous_inner, c(FALSE, FALSE, FALSE, TRUE))
@@ -122,7 +122,15 @@ test_that("inner crossings require both inward inequalities at the same radius",
   smooth <- suppressWarnings(l2_tipping_band(f, interpolate = TRUE))
   expect_equal(smooth$grid_frontier, b$frontier)
   f$fits[[4]]$ate$estimate <- c(-.001, 1)
-  expect_true(is.na(l2_tipping_band(f)$frontier$simultaneous_high))
+  # Each knot fails one inward inequality, but the two chords overlap.
+  cont <- l2_tipping_band(f)
+  expect_true(is.na(cont$grid_frontier$simultaneous_high))
+  expect_true(is.na(l2_tipping_band(f, continuous = FALSE)$frontier$simultaneous_high))
+  h <- s$critical_value * s$results$se[1]
+  # On [2^2, 3^2], the upper outcome endpoint rises from .001 to 1.
+  expected <- sqrt(4 + 5 * (h - .001) / (1 - .001))
+  expect_equal(cont$frontier$simultaneous_high, expected)
+  expect_true(expected > 2 && expected < 3)
   # At equality the closed inner interval includes the threshold.
   f$fits[[4]]$ate$estimate <- c(-1, 1) * s$critical_value * s$results$se[1]
   expect_equal(l2_tipping_band(f)$frontier$simultaneous_high, 3)
@@ -169,4 +177,42 @@ test_that("continuous limits handle unsorted slices, singleton rows and both gap
   z$gaps$simultaneous_high <- ifelse(g$delta_M > 0, 0,
     ifelse(g$endpoint == "lower", .25-g$delta_K, .75-g$delta_K))
   expect_equal(l2_continuous_tipping(z)$simultaneous_high, c(sqrt(.75), .5))
+})
+
+test_that("continuous is default and interpolates only simultaneous limits across rows", {
+  f <- make_paper_band_fixture()$surface
+  f$grid <- expand.grid(delta_M = c(1,3), delta_K = c(0,1))
+  f$fits <- f$fits[c(1,1,2,2)]
+  b <- l2_tipping_band(f, B = 99)
+  expect_true(b$continuous)
+  expect_equal(b$frontier$estimate, rep(sqrt(.5), 2))
+  grid <- l2_tipping_band(f, B = 99, continuous = FALSE)
+  expect_equal(b$grid_frontier, grid$frontier)
+  expect_error(l2_tipping_at(grid, 2), "continuous")
+  expect_error(l2_tipping_at(b, 0), "range")
+  b$continuous_frontier$simultaneous_low <- c(2,1)
+  b$continuous_frontier$simultaneous_high <- c(4,2)
+  z <- l2_tipping_at(b, c(3, sqrt(5), 1, 2))
+  expect_equal(z$simultaneous_low, c(1,1,2,1))
+  expect_equal(z$simultaneous_high, c(2,sqrt(10),4,sqrt(11.5)))
+  expect_equal(is.na(z$pointwise_high), c(FALSE,TRUE,FALSE,TRUE))
+  b$continuous_frontier$simultaneous_high <- c(NA,2)
+  expect_true(is.na(l2_tipping_at(b, 2)$simultaneous_high))
+  b$continuous_frontier$simultaneous_high <- c(4,NA)
+  expect_equal(l2_tipping_at(b, 2)$simultaneous_high, 4)
+  skip_if_not_installed("ggplot2")
+  p <- l2_plot_frontier(b)
+  expect_silent(ggplot2::ggplot_build(p))
+})
+
+test_that("nesting tightens rows and ribbons stay conservative", {
+  d <- data.frame(delta_M = c(0,1,3), simultaneous_low = c(0,2,1),
+                  simultaneous_high = c(4,NA,2))
+  z <- l2_tighten_tipping(d)
+  expect_equal(z$simultaneous_low, c(2,2,1))
+  expect_equal(z$simultaneous_high, c(4,4,2))
+  v <- l2_tipping_ribbon(z, "delta_M")
+  w <- v[v$.panel == 2, ]
+  expect_true(all(w$.high^2 + 1e-12 >= 16 - 12*(w$delta_M^2-1)/8))
+  expect_true(all(w$.low == 1))
 })

@@ -34,9 +34,10 @@ object may come from `l2_tipping_frontier()` or `l2_tipping_band()`.}
 frontier uncertainty. The default is simultaneous for band objects and
 none for point-estimate frontier objects.}
 
-\item{interpolate}{Connect finite frontier estimates and bands between
-evaluated horizontal grid values. Such connections are descriptive;
-finite-grid coverage does not imply coverage between grid points.}
+\item{interpolate}{Draw continuous tipping bands using nesting and convexity.
+Pointwise intervals are shown only at evaluated rows for these bands.
+Other connections, including lines joining point estimates, are descriptive.
+Use FALSE for points and error bars only.}
 
 \item{diagonal}{Add the equal-radius reference line.}
 

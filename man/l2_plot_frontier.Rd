@@ -20,11 +20,10 @@ l2_plot_frontier(
 `"pointwise"`, `"both"`, or `"none"`. Defaults to simultaneous for band
 objects and none for point-only frontier objects.}
 
-\item{interpolate}{Connect adjacent finite frontier points and interval
-endpoints by straight lines. FALSE shows only grid points and error bars.
-This controls display along the horizontal radius; use `interpolate` in
-`l2_calibration_band()` or `l2_tipping_band()` to interpolate crossings
-along the vertical radius before plotting.}
+\item{interpolate}{Draw continuous tipping bands using nesting and convexity.
+Pointwise intervals are shown only at evaluated rows for these bands.
+Other connections, including lines joining point estimates, are descriptive.
+Use FALSE for points and error bars only.}
 
 \item{facet}{Show one panel per benchmark/method instead of overlaying curves.}
 
