@@ -14,7 +14,7 @@
 #' @param multiplier Either Rademacher or standard-normal multipliers.
 #' @param seed Random seed.
 #' @return An object containing long-form pointwise and simultaneous endpoint
-#'   intervals, outward identified-set bands, the critical value, and the
+#'   intervals, outward and inward bands (with an empty-interval indicator), the critical value, and the
 #'   multiplier suprema.
 #' @export
 l2_multiplier_band <- function(fits, estimator = NULL, B = 1000L,
@@ -96,7 +96,15 @@ l2_multiplier_band <- function(fits, estimator = NULL, B = 1000L,
       outward_upper = hi$simultaneous_high, stringsAsFactors = FALSE)
   }))
   rownames(outward) <- NULL
-  out <- list(results = results, outward = outward, critical_value = critical,
+  # Preserve the order of the inward limits. A reversed pair is empty.
+  inward <- outward[c("grid_id", "label", "estimator")]
+  lo <- results[results$endpoint == "lower", , drop = FALSE]
+  hi <- results[results$endpoint == "upper", , drop = FALSE]
+  inward$inward_lower <- lo$simultaneous_high[match(inward$grid_id, lo$grid_id)]
+  inward$inward_upper <- hi$simultaneous_low[match(inward$grid_id, hi$grid_id)]
+  inward$empty <- inward$inward_lower > inward$inward_upper
+  out <- list(results = results, outward = outward, inward = inward,
+    seed = seed, critical_value = critical,
     scores = score_matrix, suprema = suprema,
     conf_level = conf_level, multiplier = multiplier,
     estimator = estimator, n = n, B = B, call = match.call())
@@ -212,6 +220,7 @@ l2_sensitivity_band <- function(data, Y, A, C, X, grid,
   out$grid <- grid
   out$results <- cbind(grid[out$results$grid_id, , drop = FALSE], out$results)
   out$outward <- cbind(grid[out$outward$grid_id, , drop = FALSE], out$outward)
+  out$inward <- cbind(grid[out$inward$grid_id, , drop = FALSE], out$inward)
   out$bound_method <- bound_method; out$model <- model
   out$reused_nuisance_fit <- !is.null(nuisance_fit)
   if (!is.null(nuisance_fit)) out$benchmark_reference <- nuisance_fit$benchmark_reference

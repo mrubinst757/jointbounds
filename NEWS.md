@@ -1,3 +1,7 @@
+# jointbounds 0.4.12
+
+- Tipping bands inherit the surface bootstrap settings and expose grid-only crossings in $grid_frontier. The upper limit requires both inner inequalities at the same radius. Surface bands expose $inward with an empty-interval flag.
+
 # jointbounds 0.4.11
 
 - Added `l2_inspect_grid_point()`, which refits one point of a sensitivity grid (by `grid_id` or explicit `radii`) with the same arguments as `l2_sensitivity_band()` and returns a report instead of stopping: the failing regression and call path, every captured warning, the per-regression learner log, and the sharp-dual optimizer flags with a plain-language reading of each.

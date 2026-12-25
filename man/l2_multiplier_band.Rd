@@ -30,7 +30,9 @@ l2_sensitivity_band(
   \item{nuisance_fit}{Optional reusable structural nuisance cache from \code{l2_initial_fit()}.}
   \item{...}{The default learner failure policy is to stop; \code{learner_fallback = "glm"} explicitly permits a warned GLM substitute. Arguments passed to the selected cross-fitted estimator.}
 }
-\value{Pointwise and simultaneous endpoint intervals, outward identified-set
-bands, row-level scores, the multiplier critical value, and draw diagnostics.}
+\value{Pointwise and simultaneous endpoint intervals, outward and inward
+bands. The inward table flags empty intervals when the upper confidence limit
+for the lower endpoint exceeds the lower confidence limit for the upper endpoint.
+The object also contains row-level scores, the multiplier critical value, and draw diagnostics.}
 \description{Implements the standardized supremum multiplier process over both
 ATE endpoints and every evaluated sensitivity-grid point.}

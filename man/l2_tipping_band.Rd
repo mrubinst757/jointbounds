@@ -21,4 +21,15 @@ A calibration-band object with `target_type = "fixed"`. The
 \description{
 Inverts both endpoint contrast bands for a fixed, nonestimated target.
 Unlike calibration, no benchmark influence score is subtracted.
+
+The grid_frontier table always uses evaluated radii. Its estimate is the
+first radius where the estimated interval contains the target. The low
+limit uses the first outer crossing. The high limit uses the first inner
+crossing, requiring the upper confidence limit of the lower endpoint to
+be at or below the target AND the lower confidence limit of the upper
+endpoint to be at or above it. Reversed inner limits give an empty set
+at that radius. NA for the high limit means no finite upper limit was
+established on the grid. The frontier table may instead show descriptive
+interpolation if requested. Bootstrap settings default to those stored
+in the surface unless explicitly overridden.
 }

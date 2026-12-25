@@ -102,3 +102,28 @@ test_that("CS reports nonregular zero moments instead of silently certifying the
   flags <- z$moment_diagnostics
   expect_true(all(!flags$positive_required_moments[flags$estimator == "eif"]))
 })
+
+test_that("inner crossings require both inward inequalities at the same radius", {
+  f <- make_paper_band_fixture()$surface
+  f$grid <- data.frame(delta_M = 0, delta_K = 0:3)
+  f$fits <- rep(f$fits[1], 4)
+  ends <- list(c(.001, .002), c(-.001, .001), c(-1, .001), c(-1, 1))
+  for (i in seq_along(ends)) f$fits[[i]]$ate$estimate <- ends[[i]]
+  s <- l2_multiplier_band(f$fits, B = 199, seed = 42, conf_level = .98,
+                          multiplier = "normal")
+  f[names(s)] <- s
+  b <- l2_tipping_band(f)
+  expect_equal(unname(b$critical_value), unname(s$critical_value))
+  expect_true(s$inward$empty[2])
+  expect_equal(b$compatibility$simultaneous_inner, c(FALSE, FALSE, FALSE, TRUE))
+  expect_equal(b$frontier$simultaneous_low, 0)
+  expect_equal(b$frontier$estimate, 1)
+  expect_equal(b$frontier$simultaneous_high, 3)
+  smooth <- suppressWarnings(l2_tipping_band(f, interpolate = TRUE))
+  expect_equal(smooth$grid_frontier, b$frontier)
+  f$fits[[4]]$ate$estimate <- c(-.001, 1)
+  expect_true(is.na(l2_tipping_band(f)$frontier$simultaneous_high))
+  # At equality the closed inner interval includes the threshold.
+  f$fits[[4]]$ate$estimate <- c(-1, 1) * s$critical_value * s$results$se[1]
+  expect_equal(l2_tipping_band(f)$frontier$simultaneous_high, 3)
+})

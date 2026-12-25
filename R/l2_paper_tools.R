@@ -34,6 +34,17 @@ l2_frontier_crossing <- function(x, y, interpolate = FALSE) {
 #'
 #' Inverts both endpoint contrast bands for a fixed, nonestimated target.
 #' Unlike calibration, no benchmark influence score is subtracted.
+#'
+#' The grid_frontier table always uses evaluated radii. Its estimate is the
+#' first radius where the estimated interval contains the target. The low
+#' limit uses the first outer crossing. The high limit uses the first inner
+#' crossing, requiring the upper confidence limit of the lower endpoint to
+#' be at or below the target AND the lower confidence limit of the upper
+#' endpoint to be at or above it. Reversed inner limits give an empty set
+#' at that radius. NA for the high limit means no finite upper limit was
+#' established on the grid. The frontier table may instead show descriptive
+#' interpolation if requested. Bootstrap settings default to those stored
+#' in the surface unless explicitly overridden.
 #' @param surface Output from `l2_sensitivity_band(..., keep_fits = TRUE)`.
 #' @param threshold Fixed target, usually zero.
 #' @param ... Arguments to `l2_calibration_band()`, such as `B`, `conf_level`,
@@ -56,8 +67,31 @@ l2_tipping_band <- function(surface, threshold = 0, ...) {
   if (any(names(dots) %in% c("calibration", "alpha", "active_endpoint",
                              "benchmark_estimator", "benchmarks")))
     stop("Tipping bands use a fixed target and both endpoints")
+  # Invert the same simultaneous band as the supplied surface by default.
+  for (nm in c("B", "conf_level", "multiplier", "seed"))
+    if (!nm %in% names(dots) && !is.null(surface[[nm]]))
+      dots[[nm]] <- surface[[nm]]
+  if (!"endpoint_estimator" %in% names(dots) && !is.null(surface$estimator))
+    dots$endpoint_estimator <- surface$estimator
   out <- do.call(l2_calibration_band, c(list(surface = surface,
     benchmarks = benchmark, calibration = "signed", active_endpoint = "both"), dots))
+  # Both gaps are oriented <= 0: lower - target and target - upper.
+  # Use the actual grid sets for inference, even when smooth curves are requested.
+  sets <- out$compatibility
+  rx <- out$radius_x
+  ry <- out$radius_y
+  grid_frontier <- out$frontier
+  columns <- c(estimate = "estimate", pointwise_low = "pointwise_outer",
+    pointwise_high = "pointwise_inner", simultaneous_low = "simultaneous_outer",
+    simultaneous_high = "simultaneous_inner")
+  for (nm in names(columns)) {
+    grid_frontier[[nm]] <- vapply(grid_frontier[[rx]], function(r) {
+      hit <- sets[[ry]][sets[[rx]] == r & sets[[columns[[nm]]]]]
+      if (length(hit)) min(hit) else NA_real_
+    }, numeric(1))
+  }
+  out$grid_frontier <- grid_frontier
+  if (!out$interpolate) out$frontier <- grid_frontier
   out$target_type <- "fixed"
   out$threshold <- threshold
   out$call <- match.call()
