@@ -285,6 +285,10 @@ l2_diagnostic_note <- function() paste(
 #' @param propensity_clip,response_clip Override `clip` for treatment and
 #'   response probabilities, respectively. Thresholds must lie strictly between
 #'   zero and one half. Reference fits supply both thresholds when reused.
+#' @param cs_center Logical. Use the conditionally centered squared residual
+#'   for the CS interaction term (default TRUE). The plug-in method fits
+#'   its conditional second moment on each training fold using the outcome
+#'   learner. FALSE restores the uncentered fourth moment.
 #' @export
 l2_bounds <- function(data, Y, A, C, X,
                       delta = c(1, 1),
@@ -304,7 +308,9 @@ l2_bounds <- function(data, Y, A, C, X,
                       diagnostic_control = list(),
                       keep_nuisance = FALSE,
                       return_true_bounds = FALSE,
-                      delta_K = NULL, sl_libs = "SL.glm", propensity_clip = clip, response_clip = clip, clip = 1e-4) {
+                      delta_K = NULL, sl_libs = "SL.glm", propensity_clip = clip, response_clip = clip, clip = 1e-4,
+                      cs_center = TRUE) {
+  l2_check_cs_center(cs_center)
   l2_validate_propensity_clip(propensity_clip)
   l2_validate_propensity_clip(response_clip, "response_clip")
   model <- match.arg(model)
@@ -323,6 +329,13 @@ l2_bounds <- function(data, Y, A, C, X,
                    sl_lib_miss, sl_lib_outcome, propensity_clip = propensity_clip, response_clip = response_clip)
   } else l2_nuisance_glm(data, Y, A, C, X, folds = folds, seed = seed, propensity_clip = propensity_clip, response_clip = response_clip)
   basis_mat <- l2_basis(data, X, basis)
+  if (cs_center && method != "sharp") {
+    for (a in 0:1) {
+      nuisance[[paste0("nu2_", a)]] <- l2_plugin_nu2(
+        data, Y, A, C, X, a, nuisance$fold_id, nuisance_method, sl_lib_outcome,
+        nuisance[[paste0("mu", a)]])
+    }
+  }
 
   arm <- vector("list", 2L)
   for (a in 0:1) {
@@ -369,7 +382,7 @@ l2_bounds <- function(data, Y, A, C, X,
     diagnostic_note = l2_diagnostic_note(),
     parameters = list(delta = delta, delta_R = delta_R,
                       delta_A = delta_A, delta_K = delta_A, delta_M = delta_M,
-                      model = model, method = method),
+                      model = model, method = method, cs_center = cs_center),
     nuisance_method = nuisance_method,
     moment_check = l2_moment_check(inp$y[inp$C == 0]),
     call = match.call()
@@ -378,7 +391,7 @@ l2_bounds <- function(data, Y, A, C, X,
   if (isTRUE(return_true_bounds)) {
     true_list <- list()
     if (method %in% c("cs", "both"))
-      true_list$cs <- l2_oracle_cs(data, delta, delta_R, delta_A, delta_M, model)
+      true_list$cs <- l2_oracle_cs(data, delta, delta_R, delta_A, delta_M, model, cs_center)
     if (method %in% c("sharp", "both"))
       true_list$sharp <- l2_oracle_sharp_reference(data, delta, delta_R,
         delta_A, delta_M = delta_M, model = model, basis = basis,
@@ -703,6 +716,24 @@ l2_reference_quantities <- function(y, A, C, a, nuisance) {
        mu = mu, obs = obs, w = w, y = y0, z = z, psi = psi)
 }
 
+# Use the same held-out mean as the endpoint. Center at a training constant
+# to reduce cancellation when outcomes have a large location shift.
+l2_plugin_nu2 <- function(data, Y, A, C, X, a, fold, method, library, mu) {
+  stopifnot(length(fold) == nrow(data))
+  v <- numeric(nrow(data))
+  for (id in unique(fold)) {
+    train <- fold != id & data[[A]] == a & data[[C]] == 0
+    test <- fold == id
+    y <- data[[Y]][train]
+    center <- mean(y)
+    second <- l2_pseudo_regression(
+      data, X, (y - center)^2, train, data[test, , drop = FALSE], method,
+      library, context = paste("fold", id, "arm", a, "conditional second moment"))
+    v[test] <- pmax(0, second - (mu[test] - center)^2)
+  }
+  v
+}
+
 l2_arm_bounds <- function(y, A, C, a, nuisance, basis, delta, delta_R,
                           delta_A, delta_M, model, method, control,
                           diagnostic_control = list()) {
@@ -710,9 +741,11 @@ l2_arm_bounds <- function(y, A, C, a, nuisance, basis, delta, delta_R,
   b <- delta * r$pi
   VR <- mean(r$w * b^2 * r$z^2)
   VA <- mean(r$w * r$q^2 * r$z^2)
-  WRA <- mean(r$w * r$q^4 * b^2 * r$z^4)
+  nu2 <- nuisance[[paste0("nu2_", a)]]
+  interaction <- if (is.null(nu2)) r$z^4 else (r$z^2 - nu2)^2
+  WRA <- mean(r$w * r$q^4 * b^2 * interaction)
   VM <- mean(r$w * r$z^2)
-  WMA <- mean(r$w * r$q^4 * r$z^4)
+  WMA <- mean(r$w * r$q^4 * interaction)
   radius <- if (model == "separated") {
     delta_R * sqrt(max(VR, 0)) +
       delta_A * sqrt(max(VA + delta_R * sqrt(max(WRA, 0)), 0))
@@ -1124,7 +1157,9 @@ l2_dgp_error_quantiles <- function(data, nodes) {
   stats::qt(pp, df = df) * sqrt((df - 2) / df) * scale
 }
 
-l2_oracle_cs <- function(data, delta, delta_R, delta_A, delta_M, model) {
+l2_oracle_cs <- function(data, delta, delta_R, delta_A, delta_M, model,
+                         cs_center = TRUE) {
+  l2_check_cs_center(cs_center)
   needed <- c("Y0", "Y1", "p_A1_given_X", "p_C0_given_YX",
               "p_C1_given_YX", "p_C0_given_X", "p_C1_given_X",
               "mu_Y0_given_XC0", "mu_Y1_given_XC0")
@@ -1144,9 +1179,17 @@ l2_oracle_cs <- function(data, delta, delta_R, delta_A, delta_M, model) {
     b <- delta[a + 1L] * (1 - rho)
     VR <- mean(wO * b^2 * z^2)
     VA <- mean(wO * q^2 * z^2)
-    WRA <- mean(wO * q^4 * b^2 * z^4)
+    interaction <- z^4
+    if (cs_center) {
+      # Bound temporary quadrature storage even for large reference samples.
+      for (ix in split(seq_along(z), ceiling(seq_along(z) / 2000))) {
+        nu2 <- l2_oracle_cs_moments(data[ix, , drop = FALSE], a, mu[ix], 200L)$nu2
+        interaction[ix] <- (z[ix]^2 - nu2)^2
+      }
+    }
+    WRA <- mean(wO * q^4 * b^2 * interaction)
     VM <- mean(wO * z^2)
-    WMA <- mean(wO * q^4 * z^4)
+    WMA <- mean(wO * q^4 * interaction)
     rad <- if (model == "separated")
       delta_R[a + 1L] * sqrt(VR) +
         delta_A[a + 1L] * sqrt(VA + delta_R[a + 1L] * sqrt(WRA))
@@ -1190,7 +1233,9 @@ l2_sensitivity_grid <- function(data, Y, A, C, X, grid,
                                 sl_lib_miss = sl_libs,
                                 sl_lib_outcome = sl_libs,
                                 basis = NULL, seed = 1L, control = list(),
-                                diagnostic_control = list(), sl_libs = "SL.glm", propensity_clip = clip, response_clip = clip, clip = 1e-4) {
+                                diagnostic_control = list(), sl_libs = "SL.glm", propensity_clip = clip, response_clip = clip, clip = 1e-4,
+                                cs_center = TRUE) {
+  l2_check_cs_center(cs_center)
   l2_validate_propensity_clip(propensity_clip)
   l2_validate_propensity_clip(response_clip, "response_clip")
   model <- match.arg(model); method <- match.arg(method)
@@ -1223,7 +1268,7 @@ l2_sensitivity_grid <- function(data, Y, A, C, X, grid,
                      sl_lib_prop = sl_lib_prop, sl_lib_miss = sl_lib_miss,
                      sl_lib_outcome = sl_lib_outcome,
                      seed = seed, control = control,
-                     diagnostic_control = quiet_diagnostics,
+                     diagnostic_control = quiet_diagnostics, cs_center = cs_center,
                      propensity_clip = propensity_clip, response_clip = response_clip)
     z <- fit$ate
     z$grid_id <- i
@@ -1589,7 +1634,9 @@ l2_bootstrap <- function(data, Y, A, C, X,
                          sl_lib_outcome = sl_libs,
                          basis = NULL, seed = 1L, control = list(),
                          B = 200L, conf_level = 0.95,
-                         delta_K = NULL, sl_libs = "SL.glm", propensity_clip = clip, response_clip = clip, clip = 1e-4) {
+                         delta_K = NULL, sl_libs = "SL.glm", propensity_clip = clip, response_clip = clip, clip = 1e-4,
+                         cs_center = TRUE) {
+  l2_check_cs_center(cs_center)
   l2_validate_propensity_clip(propensity_clip)
   l2_validate_propensity_clip(response_clip, "response_clip")
   model <- match.arg(model); method <- match.arg(method)
@@ -1605,7 +1652,7 @@ l2_bootstrap <- function(data, Y, A, C, X,
                         nuisance_method = nuisance_method,
                         sl_lib_prop = sl_lib_prop, sl_lib_miss = sl_lib_miss,
                         sl_lib_outcome = sl_lib_outcome,
-                        seed = seed, control = control, propensity_clip = propensity_clip, response_clip = response_clip)
+                        seed = seed, control = control, cs_center = cs_center, propensity_clip = propensity_clip, response_clip = response_clip)
   set.seed(seed)
   seeds <- sample.int(.Machine$integer.max, B)
   reps <- matrix(NA_real_, B, 2L, dimnames = list(NULL, c("lower", "upper")))
@@ -1617,7 +1664,7 @@ l2_bootstrap <- function(data, Y, A, C, X,
                           folds = folds, nuisance_method = nuisance_method,
                           sl_lib_prop = sl_lib_prop, sl_lib_miss = sl_lib_miss,
                           sl_lib_outcome = sl_lib_outcome,
-                          basis = basis, seed = seeds[b],
+                          basis = basis, seed = seeds[b], cs_center = cs_center,
                          control = control,
                          diagnostic_control = list(warn = FALSE,
                            compute_hessian = FALSE), propensity_clip = propensity_clip, response_clip = response_clip), silent = TRUE)

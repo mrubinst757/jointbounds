@@ -7,11 +7,12 @@ l2_bounds (data, Y, A, C, X, delta = c(1, 1), delta_R = c(0, 0), delta_A = c(0, 
     model = c("net", "separated"), method = c("both", "cs", "sharp"), folds = 5L, nuisance_method = c("SuperLearner",
         "glm"), sl_lib_prop = sl_libs, sl_lib_miss = sl_libs, sl_lib_outcome = sl_libs, basis = NULL,
     seed = 1L, control = list(), diagnostic_control = list(), keep_nuisance = FALSE, return_true_bounds = FALSE,
-    delta_K = NULL, sl_libs = "SL.glm", propensity_clip = clip, response_clip = clip, clip = 1e-04)
+    delta_K = NULL, sl_libs = "SL.glm", propensity_clip = clip, response_clip = clip, clip = 1e-04, cs_center = TRUE)
 
 \method{print}{jointbounds_l2}(x, ...)
 }
 \arguments{
+  \item{cs_center}{Use the conditional variance of squared residuals in the CS interaction term. Set to \code{FALSE} to recover the uncentered fourth moment.}
 \item{clip}{Common two-sided clipping threshold, default 1e-4. Probabilities are restricted to [clip, 1-clip]; no observations are removed.}
 \item{propensity_clip, response_clip}{Overrides for treatment and response probabilities. Both must be finite scalars strictly between zero and 0.5. Reused reference fits supply both settings; older fits use response clipping at 1e-4.}
 

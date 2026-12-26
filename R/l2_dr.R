@@ -809,7 +809,7 @@ l2_dual_evaluate <- function(y, A, C, a, nuisance, B, delta, par, sigma,
 #'   `simulate_l2_data()`, such as informative-missingness strength, overlap,
 #'   covariate complexity, or the outcome distribution.
 #' @param ... Arguments passed to the selected cross-fitted estimators.
-#'   `moment_strategy` is passed only to `l2_cs_crossfit()`; sharp-only
+#'   `moment_strategy` and `cs_center` are passed only to `l2_cs_crossfit()`; sharp-only
 #'   optimizer arguments are not passed to the CS estimator.
 #' @return Replication-level results, endpoint bias/coverage summaries, the
 #'   reference endpoints, and bound coverage of the simulated true ATE.
@@ -906,8 +906,9 @@ l2_compare_dr_plugin <- function(B = 200L, n = 1000L,
   if (length(truth) != 2L || any(!is.finite(truth)))
     stop("truth must contain finite lower and upper endpoints")
   names(truth) <- c("lower", "upper")
+  center_cs <- if (is.null(dots$cs_center)) TRUE else dots$cs_center
   cs_ref <- l2_oracle_cs(calibration_data, dots$delta, dots$delta_R,
-    dots$delta_A, dots$delta_M, dots$model)$ate[1L, c("lower", "upper")]
+    dots$delta_A, dots$delta_M, dots$model, center_cs)$ate[1L, c("lower", "upper")]
   cs_truth <- c(lower = cs_ref$lower, upper = cs_ref$upper)
   reps <- list(); fit_errors <- character();
   z <- stats::qnorm(1 - (1 - conf_level) / 2); k <- 0L
@@ -922,6 +923,7 @@ l2_compare_dr_plugin <- function(B = 200L, n = 1000L,
     if (l2_method %in% c("sharp", "both")) {
       sharp_args <- args
       sharp_args$moment_strategy <- NULL
+      sharp_args$cs_center <- NULL
       fits$sharp <- try(do.call(l2_sharp_crossfit, sharp_args), silent = TRUE)
     }
     if (l2_method %in% c("cs", "both")) {
@@ -1017,7 +1019,7 @@ l2_compare_dr_plugin <- function(B = 200L, n = 1000L,
   comparison_cs <- l2_oracle_cs(calibration_data,
     oracle_parameters$delta, oracle_parameters$delta_R,
     oracle_parameters$delta_A, oracle_parameters$delta_M,
-    comparison_model)$ate[1L, c("lower", "upper")]
+    comparison_model, center_cs)$ate[1L, c("lower", "upper")]
   bound_comparison <- rbind(bound_comparison,
     data.frame(model = paste("L2", comparison_model,
       "sharp sieve (parameterization comparison)"),

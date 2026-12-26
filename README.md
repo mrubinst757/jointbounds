@@ -612,3 +612,13 @@ numerical tolerance 1e-7 and reports one possible dependent-column set. It does
 not test separation or guarantee that every out-of-sample prediction is
 estimable. The older nuisance-fitting interfaces also emit fold-specific
 warnings, but do not return the combined table.
+
+## Conditional centering of CS bounds
+
+By default, the CS interaction term uses the squared difference between
+the squared outcome residual and its conditional mean among respondents in
+each arm. This tightens the population bound when both mechanisms contribute.
+The cross-fitted estimator reuses its second-moment regression. The plug-in
+estimator fits this regression on each training fold with the outcome learner.
+Use `cs_center = FALSE` in `l2_bounds()`, `l2_cs_crossfit()` or a CS
+`l2_sensitivity_band()` to reproduce the original uncentered calculation.

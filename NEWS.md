@@ -1,3 +1,7 @@
+# jointbounds 0.4.15
+
+- CS bounds now center squared residuals by their conditional mean in both missingness models. Use `cs_center = FALSE` to reproduce the earlier interaction moment.
+
 # jointbounds 0.4.14
 
 - Continuous tipping limits are now the default. Evaluate simultaneous bands between missingness radii with l2_tipping_at(). Use continuous = FALSE for the original grid target.

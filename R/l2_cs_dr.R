@@ -6,6 +6,10 @@
 #' regression, and conditional residual-moment nuisances are directly
 #' perturbed. No regressions or cross-fitting are used in that simulation mode.
 #'
+#' @param cs_center Logical. By default, subtract the conditional second
+#'   residual moment from the squared residual in the interaction term.
+#'   Set to FALSE to use the original uncentered fourth moment.
+#'   The default reuses the existing second-moment regression.
 #' @param moment_strategy Use `"three_way"` (default) to fit structural
 #'   nuisances, residual-moment regressions, and evaluation scores on disjoint
 #'   folds. At least three folds are used. `"shared_training"` reproduces the
@@ -68,7 +72,8 @@ l2_cs_crossfit <- function(data, Y, A, C, X, delta = c(1, 1),
                            delta_K = NULL, propensity_clip = clip,
                            moment_strategy = c("three_way", "shared_training"), sl_libs = "SL.glm", response_clip = clip, clip = 1e-4, nuisance_fit = NULL, learner_fallback = c("error", "glm"),
                            sl_lib_second_stage = NULL,
-                           second_stage_method = NULL) {
+                           second_stage_method = NULL, cs_center = TRUE) {
+  l2_check_cs_center(cs_center)
   common_library_supplied <- !missing(sl_libs)
   outcome_library_supplied <- !missing(sl_lib_outcome)
   nuisance_method_supplied <- !missing(nuisance_method)
@@ -215,8 +220,12 @@ l2_cs_crossfit <- function(data, Y, A, C, X, delta = c(1, 1),
       }
       b <- delta[a + 1L] * (1 - rho); q <- 1 - e
       moment_scores <- function(k, w, we, wr, nuk, nukm1,
-                                e_use = e, rho_use = rho, z_use = z) {
+                                e_use = e, rho_use = rho, z_use = z, second = nu$nu2) {
         g_use <- e_use * rho_use
+        if (k == 4 && cs_center) {
+          return(l2_centered_interaction(z_use, second, nukm1, nuk,
+            S / g_use, Ia - e_use, Ia / e_use * (Rind - rho_use), w, we, wr))
+        }
         plugin <- S / g_use * w * z_use^k
         eif <- w * nuk + S / g_use * w *
           (z_use^k - nuk - k * nukm1 * z_use) +
@@ -260,9 +269,9 @@ l2_cs_crossfit <- function(data, Y, A, C, X, delta = c(1, 1),
         tmp0 <- if (model == "separated")
           moment_scores(4, q0^4 * b0^2, -4 * q0^3 * b0^2,
             -2 * delta[a + 1L] * q0^4 * b0, nu0$nu4, nu0$nu3,
-            e0, rho0, z0) else
+            e0, rho0, z0, nu0$nu2) else
           moment_scores(4, q0^4, -4 * q0^3, 0, nu0$nu4, nu0$nu3,
-            e0, rho0, z0)
+            e0, rho0, z0, nu0$nu2)
         sc$W$true_eif[te] <- tmp0$eif
       }
     }
@@ -340,7 +349,7 @@ l2_cs_crossfit <- function(data, Y, A, C, X, delta = c(1, 1),
          delta_M = delta_M, model = model, folds = folds,
          requested_folds = requested_folds,
          propensity_clip = propensity_clip, response_clip = response_clip,
-         moment_strategy = moment_strategy,
+         moment_strategy = moment_strategy, cs_center = cs_center,
          sample_splitting = if (controlled_error)
            "none: nuisances directly perturbed" else
              if (moment_strategy == "three_way") "rotating three-stage cross-fitting"
@@ -396,4 +405,19 @@ l2_oracle_cs_moments <- function(data, a, center, nodes = 100L) {
   ans <- list(nu1 = rowSums(w * z) / rowSums(w))
   for (k in 2:4) ans[[paste0("nu", k)]] <- rowSums(w * z^k) / rowSums(w)
   ans
+}
+
+l2_check_cs_center <- function(cs_center) {
+  if (!is.logical(cs_center) || length(cs_center) != 1L || is.na(cs_center))
+    stop("cs_center must be TRUE or FALSE", call. = FALSE)
+}
+
+# Conditional variance of the squared residual. Keep the signed regression
+# contrast here: nonnegativity is enforced only on the pooled moment.
+l2_centered_interaction <- function(z, nu2, nu3, nu4, ip, de, drho, w, we, wr) {
+  v <- nu4 - nu2^2
+  squared <- (z^2 - nu2)^2
+  list(plugin = ip * w * squared,
+       eif = w * (v + ip * (squared - v - 4 * nu3 * z)) +
+         (we * de + wr * drho) * v)
 }
