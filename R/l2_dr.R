@@ -906,7 +906,7 @@ l2_compare_dr_plugin <- function(B = 200L, n = 1000L,
   if (length(truth) != 2L || any(!is.finite(truth)))
     stop("truth must contain finite lower and upper endpoints")
   names(truth) <- c("lower", "upper")
-  center_cs <- if (is.null(dots$cs_center)) TRUE else dots$cs_center
+  center_cs <- if (is.null(dots$cs_center)) FALSE else dots$cs_center
   cs_ref <- l2_oracle_cs(calibration_data, dots$delta, dots$delta_R,
     dots$delta_A, dots$delta_M, dots$model, center_cs)$ate[1L, c("lower", "upper")]
   cs_truth <- c(lower = cs_ref$lower, upper = cs_ref$upper)

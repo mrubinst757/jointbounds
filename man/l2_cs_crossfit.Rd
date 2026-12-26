@@ -9,10 +9,10 @@ l2_cs_crossfit (data, Y, A, C, X, delta = c(1, 1), delta_R = c(0.2, 0.2), delta_
     nuisance_error_scale = 1, nuisance_error_sign = c(e = 1, rho = -1, regression = 1), delta_K = NULL,
     propensity_clip = clip, moment_strategy = c("three_way", "shared_training"), sl_libs = "SL.glm",
     response_clip = clip, clip = 1e-04, nuisance_fit = NULL, learner_fallback = c("error", "glm"),
-    sl_lib_second_stage = NULL, second_stage_method = NULL, cs_center = TRUE)
+    sl_lib_second_stage = NULL, second_stage_method = NULL, cs_center = FALSE)
 }
 \arguments{
-  \item{cs_center}{Use the conditional variance of squared residuals in the CS interaction term. Set to \code{FALSE} to recover the uncentered fourth moment.}
+  \item{cs_center}{The default uses the uncentered fourth moment. Set \code{TRUE} to center squared residuals by their conditional mean. This can tighten the population bound but may increase truncation of estimated interaction moments.}
 \item{learner_fallback}{On SuperLearner failure, stop with the original error by default (\code{"error"}). The explicit \code{"glm"} option permits a substitute GLM with a warning. Initial-fit reuse inherits its saved policy. Older caches default to error for new regressions; cached predictions are not recomputed. The legacy benchmark strategy supports error only.}
 \item{nuisance_fit}{Reusable output from \code{l2_initial_fit()}. Supplies cached structural predictions, folds, seed, structural learners, and clipping. Requires the same ordered data. Residual-moment regressions still run separately.}
 \item{clip}{Common two-sided clipping threshold, default 1e-4. Probabilities are restricted to [clip, 1-clip]; no observations are removed.}

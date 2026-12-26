@@ -286,7 +286,7 @@ l2_diagnostic_note <- function() paste(
 #'   response probabilities, respectively. Thresholds must lie strictly between
 #'   zero and one half. Reference fits supply both thresholds when reused.
 #' @param cs_center Logical. Use the conditionally centered squared residual
-#'   for the CS interaction term (default TRUE). The plug-in method fits
+#'   for the CS interaction term (default FALSE). The plug-in method fits
 #'   its conditional second moment on each training fold using the outcome
 #'   learner. FALSE restores the uncentered fourth moment.
 #' @export
@@ -309,7 +309,7 @@ l2_bounds <- function(data, Y, A, C, X,
                       keep_nuisance = FALSE,
                       return_true_bounds = FALSE,
                       delta_K = NULL, sl_libs = "SL.glm", propensity_clip = clip, response_clip = clip, clip = 1e-4,
-                      cs_center = TRUE) {
+                      cs_center = FALSE) {
   l2_check_cs_center(cs_center)
   l2_validate_propensity_clip(propensity_clip)
   l2_validate_propensity_clip(response_clip, "response_clip")
@@ -1158,7 +1158,7 @@ l2_dgp_error_quantiles <- function(data, nodes) {
 }
 
 l2_oracle_cs <- function(data, delta, delta_R, delta_A, delta_M, model,
-                         cs_center = TRUE) {
+                         cs_center = FALSE) {
   l2_check_cs_center(cs_center)
   needed <- c("Y0", "Y1", "p_A1_given_X", "p_C0_given_YX",
               "p_C1_given_YX", "p_C0_given_X", "p_C1_given_X",
@@ -1234,7 +1234,7 @@ l2_sensitivity_grid <- function(data, Y, A, C, X, grid,
                                 sl_lib_outcome = sl_libs,
                                 basis = NULL, seed = 1L, control = list(),
                                 diagnostic_control = list(), sl_libs = "SL.glm", propensity_clip = clip, response_clip = clip, clip = 1e-4,
-                                cs_center = TRUE) {
+                                cs_center = FALSE) {
   l2_check_cs_center(cs_center)
   l2_validate_propensity_clip(propensity_clip)
   l2_validate_propensity_clip(response_clip, "response_clip")
@@ -1635,7 +1635,7 @@ l2_bootstrap <- function(data, Y, A, C, X,
                          basis = NULL, seed = 1L, control = list(),
                          B = 200L, conf_level = 0.95,
                          delta_K = NULL, sl_libs = "SL.glm", propensity_clip = clip, response_clip = clip, clip = 1e-4,
-                         cs_center = TRUE) {
+                         cs_center = FALSE) {
   l2_check_cs_center(cs_center)
   l2_validate_propensity_clip(propensity_clip)
   l2_validate_propensity_clip(response_clip, "response_clip")

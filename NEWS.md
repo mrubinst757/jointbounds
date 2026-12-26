@@ -1,3 +1,7 @@
+# jointbounds 0.4.16
+
+- Restored the uncentered CS interaction as the default for both models. Use `cs_center = TRUE` for the conditionally centered version introduced in 0.4.15.
+
 # jointbounds 0.4.15
 
 - CS bounds now center squared residuals by their conditional mean in both missingness models. Use `cs_center = FALSE` to reproduce the earlier interaction moment.

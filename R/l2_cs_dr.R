@@ -6,10 +6,9 @@
 #' regression, and conditional residual-moment nuisances are directly
 #' perturbed. No regressions or cross-fitting are used in that simulation mode.
 #'
-#' @param cs_center Logical. By default, subtract the conditional second
-#'   residual moment from the squared residual in the interaction term.
-#'   Set to FALSE to use the original uncentered fourth moment.
-#'   The default reuses the existing second-moment regression.
+#' @param cs_center Logical. The default FALSE uses the uncentered fourth
+#'   moment. TRUE centers squared residuals using the existing
+#'   conditional second-moment regression.
 #' @param moment_strategy Use `"three_way"` (default) to fit structural
 #'   nuisances, residual-moment regressions, and evaluation scores on disjoint
 #'   folds. At least three folds are used. `"shared_training"` reproduces the
@@ -72,7 +71,7 @@ l2_cs_crossfit <- function(data, Y, A, C, X, delta = c(1, 1),
                            delta_K = NULL, propensity_clip = clip,
                            moment_strategy = c("three_way", "shared_training"), sl_libs = "SL.glm", response_clip = clip, clip = 1e-4, nuisance_fit = NULL, learner_fallback = c("error", "glm"),
                            sl_lib_second_stage = NULL,
-                           second_stage_method = NULL, cs_center = TRUE) {
+                           second_stage_method = NULL, cs_center = FALSE) {
   l2_check_cs_center(cs_center)
   common_library_supplied <- !missing(sl_libs)
   outcome_library_supplied <- !missing(sl_lib_outcome)

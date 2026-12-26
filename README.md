@@ -615,10 +615,13 @@ warnings, but do not return the combined table.
 
 ## Conditional centering of CS bounds
 
-By default, the CS interaction term uses the squared difference between
-the squared outcome residual and its conditional mean among respondents in
-each arm. This tightens the population bound when both mechanisms contribute.
-The cross-fitted estimator reuses its second-moment regression. The plug-in
-estimator fits this regression on each training fold with the outcome learner.
-Use `cs_center = FALSE` in `l2_bounds()`, `l2_cs_crossfit()` or a CS
-`l2_sensitivity_band()` to reproduce the original uncentered calculation.
+The default CS bound uses the uncentered fourth moment of the outcome residual.
+Set `cs_center = TRUE` in `l2_bounds()`, `l2_cs_crossfit()`, `l2_sensitivity_grid()`,
+`l2_bootstrap()` or a CS `l2_sensitivity_band()` to subtract the conditional
+mean of the squared residual before squaring it. This can tighten the population
+bound when both mechanisms contribute. The smaller interaction moment can
+also increase truncation at zero in finite samples. Check `moment_diagnostics`
+in the cross-fitted result before interpreting intervals.
+
+Cross-fitting reuses the second-moment regression. The plug-in estimator
+fits a second-moment regression on each training fold with the outcome learner.
