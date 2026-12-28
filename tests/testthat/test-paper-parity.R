@@ -260,3 +260,46 @@ test_that("inactive scores do not enter tipping maxima or row adjustments", {
     expect_equal(ncol(both$scores), 4L)
   }
 })
+
+test_that("continuous tipping isolates nonfinite pointwise bands by row", {
+  f <- make_paper_band_fixture()$surface
+  f$grid <- expand.grid(delta_M = c(0, .1), delta_K = c(0, 1))
+  f$fits <- f$fits[c(1, 1, 2, 2)]
+  regular <- l2_tipping_band(f, B = 99)
+  original <- l2_calibration_band
+  local_mocked_bindings(l2_calibration_band = function(...) {
+    x <- original(...)
+    x$gaps$pointwise_low[1] <- NA_real_
+    x$gaps$pointwise_high[1] <- Inf
+    x
+  }, .package = "jointbounds")
+  expect_warning(tip <- l2_tipping_band(f, B = 99),
+                 "grid_id=1.*delta_M=0.*delta_K=0.*lower.*pointwise_low=NA.*pointwise_high=Inf")
+  for (tab in c("frontier", "continuous_frontier", "grid_frontier")) {
+    fields <- c("estimate", "simultaneous_low", "simultaneous_high")
+    expect_equal(tip[[tab]][fields], regular[[tab]][fields])
+    for (nm in c("pointwise_low", "pointwise_high")) {
+      expect_true(is.na(tip[[tab]][[nm]][1]))
+      expect_equal(tip[[tab]][[nm]][2], regular[[tab]][[nm]][2])
+    }
+  }
+  expect_equal(l2_tipping_at(tip, .05), l2_tipping_at(regular, .05))
+})
+
+test_that("continuous tipping identifies invalid estimates and simultaneous limits", {
+  f <- make_paper_band_fixture()$surface
+  f$fits[[2]]$ate$estimate[1] <- NA_real_
+  expect_error(l2_tipping_band(f, B = 99),
+    "grid_id=2.*delta_M=0.*delta_K=1.*lower.*gap=NA.*continuous = FALSE")
+  f <- make_paper_band_fixture()$surface
+  f$fits[[1]]$scores$eif_upper[2] <- NaN
+  expect_error(l2_tipping_band(f, B = 99),
+    "grid_id=1.*upper.*se=.*simultaneous_low=.*simultaneous_high=")
+  expect_silent(l2_tipping_band(f, B = 99, endpoint = "lower"))
+})
+
+test_that("pointwise quantiles avoid rounding a small tail probability to zero", {
+  f <- make_paper_band_fixture()$surface
+  tip <- l2_tipping_band(f, B = 99, conf_level = 1 - .Machine$double.eps)
+  expect_true(all(is.finite(tip$gaps$pointwise_low)))
+})

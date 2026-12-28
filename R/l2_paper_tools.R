@@ -30,6 +30,25 @@ l2_frontier_crossing <- function(x, y, interpolate = FALSE) {
   NA_real_
 }
 
+# Identify invalid inputs separately from a valid but unbounded crossing.
+l2_tipping_issues <- function(out, fields) {
+  g <- out$gaps
+  bad <- !is.finite(as.matrix(g[fields]))
+  rows <- which(rowSums(bad) > 0L)
+  if (!length(rows)) return(NULL)
+  shown <- utils::head(rows, 5L)
+  details <- vapply(shown, function(i) {
+    cols <- fields[bad[i, ]]
+    paste0("grid_id=", g$grid_id[i], " (", out$radius_x, "=", g[[out$radius_x]][i],
+      ", ", out$radius_y, "=", g[[out$radius_y]][i], ", ", g$endpoint[i], ") ",
+      paste(paste0(cols, "=", unlist(g[i, cols, drop = FALSE], use.names = FALSE)),
+            collapse = ", "))
+  }, character(1))
+  paste0(length(rows), " affected endpoint row(s). ",
+         paste(details, collapse = "; "),
+         if (length(rows) > length(shown)) " (first 5 shown)" else "")
+}
+
 # The two oriented gaps L - c and c - U are convex in the K budget.
 # Only the inward chords certify inclusion. Exclusion uses nesting.
 l2_continuous_tipping <- function(out) {
@@ -54,6 +73,10 @@ l2_continuous_tipping <- function(out) {
     for (kind in c("pointwise", "simultaneous")) {
       low <- paste0(kind, "_low")
       high <- paste0(kind, "_high")
+      if (kind == "pointwise" && any(!is.finite(c(z[[low]], z[[high]])))) {
+        ans[[low]][i] <- ans[[high]][i] <- NA_real_
+        next
+      }
       excluded <- matrix(gaps(low), nrow = length(s)) > 0
       lo <- max(c(0, s[rowSums(excluded) > 0]))
       hi <- crossing(high)
@@ -96,6 +119,9 @@ l2_continuous_tipping <- function(out) {
 #' its upper limit uses convexity of the squared frontier in squared missingness
 #' radius. This relies on valid simultaneous grid bands. NA for an upper limit
 #' means no finite certificate. Chord estimates are descriptive.
+#' Nonfinite pointwise limits trigger a warning and leave both pointwise
+#' frontier limits unavailable at the affected missingness radii. Estimates
+#' and simultaneous limits remain available when their inputs are finite.
 #' Use continuous = FALSE for grid crossings only. Explicit interpolate = TRUE
 #' retains the legacy descriptive option when continuous is omitted.
 #' @param baseline Optional baseline ATE estimate overriding the stored AIPW estimate.
@@ -178,9 +204,21 @@ l2_tipping_band <- function(surface, threshold = 0, ..., continuous = TRUE,
   if (!out$interpolate) out$frontier <- grid_frontier
   out$continuous <- continuous
   if (continuous) {
-    if (any(!is.finite(as.matrix(out$gaps[c("gap", "pointwise_low",
-          "pointwise_high", "simultaneous_low", "simultaneous_high")]))))
-      stop("Continuous tipping requires finite grid estimates and bands")
+    invalid <- l2_tipping_issues(out, c("gap", "se", "simultaneous_low", "simultaneous_high"))
+    if (!is.null(invalid))
+      stop("Continuous tipping requires finite endpoint contrasts, standard errors and simultaneous limits. ",
+           invalid, ". Inspect $gaps with continuous = FALSE and check l2_grid_flags(surface).",
+           call. = FALSE)
+    missing_pointwise <- l2_tipping_issues(out, c("pointwise_low", "pointwise_high"))
+    if (!is.null(missing_pointwise)) {
+      warning("Nonfinite pointwise limits. ", missing_pointwise,
+              ". Pointwise frontier limits are NA at affected missingness radii. ",
+              "Simultaneous inference is retained.", call. = FALSE)
+      g <- out$gaps
+      affected <- g[[rx]][!is.finite(g$pointwise_low) | !is.finite(g$pointwise_high)]
+      out$grid_frontier[grid_frontier[[rx]] %in% affected,
+                        c("pointwise_low", "pointwise_high")] <- NA_real_
+    }
     out$continuous_frontier <- l2_tighten_tipping(l2_continuous_tipping(out))
     out$frontier <- out$continuous_frontier
     out$inference_note <- paste("Use l2_tipping_at() for simultaneous limits between missingness radii.",

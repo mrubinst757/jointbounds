@@ -25,6 +25,9 @@ for intermediate missingness radii. Its lower limit uses the next row and
 its upper limit uses convexity of the squared frontier in squared missingness
 radius. This relies on valid simultaneous grid bands. NA for an upper limit
 means no finite certificate. Chord estimates are descriptive.
+Nonfinite pointwise limits trigger a warning and leave both pointwise
+frontier limits unavailable at the affected missingness radii. Estimates
+and simultaneous limits remain available when their inputs are finite.
 Use continuous = FALSE for grid crossings only. Explicit interpolate = TRUE
 retains the legacy descriptive option when continuous is omitted.}
 

@@ -438,7 +438,7 @@ l2_calibration_band <- function(surface, benchmarks,
   # each benchmark before selecting a crossing. This is not curve-wide.
   slice <- interaction(gaps$benchmark_id, gaps[[radius_x]], drop = TRUE)
   n_contrasts <- stats::ave(rep(1, nrow(gaps)), slice, FUN = sum)
-  zcrit <- stats::qnorm(1 - (1 - conf_level) / (2 * n_contrasts))
+  zcrit <- stats::qnorm((1 - conf_level) / (2 * n_contrasts), lower.tail = FALSE)
   gaps$pointwise_low <- gaps$gap - zcrit * gaps$se
   gaps$pointwise_high <- gaps$gap + zcrit * gaps$se
   gaps$simultaneous_low <- gaps$gap - gaps$simultaneous_critical_value * gaps$se
