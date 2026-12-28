@@ -405,7 +405,8 @@ For a fixed target rather than an estimated benchmark, use
 `l2_tipping_band(surface, threshold = 0)` with a surface produced by
 `l2_sensitivity_band(..., keep_fits = TRUE)`. Both tipping functions use the lower endpoint when the
 baseline AIPW estimate exceeds the target and the upper endpoint when it
-falls below. The critical value still covers both endpoints. This assumes a
+falls below. Tipping critical values use the selected endpoint across the grid.
+Surface bands still cover both endpoints. Direction selection assumes a
 consistent estimate and a fixed nonzero baseline contrast. Use
 `endpoint = "both"` near the target. Missing baselines and exact ties
 automatically use both inequalities. Supply `baseline = ...` for older fits

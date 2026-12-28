@@ -76,7 +76,8 @@ l2_continuous_tipping <- function(out) {
 #' Above the target, the grid estimate and its limits use the first crossings
 #' of the lower endpoint and its lower and upper confidence limits, respectively.
 #' Below the target, use the upper endpoint and its upper and lower limits.
-#' The critical value still covers both endpoints. Direction selection requires
+#' The critical value covers only the selected endpoint(s) across the grid.
+#' Direction selection requires
 #' a consistent baseline and a fixed population contrast away from zero.
 #' Use endpoint = "both" near a tie to require both inequalities. This is
 #' also the fallback for a missing or tied baseline.
@@ -120,7 +121,7 @@ l2_tipping_band <- function(surface, threshold = 0, ..., continuous = TRUE,
   benchmark <- structure(list(results = data.frame(benchmark_id = 1L,
     label = "fixed target", estimator = "aipw", full_estimate = threshold,
     reduced_estimate = threshold), full_scores = list(aipw = numeric(n)),
-    target_scores = list(`1_aipw` = numeric(n)), fixed_target = TRUE, tipping_endpoint = endpoint),
+    target_scores = list(`1_aipw` = numeric(n)), fixed_target = TRUE),
     class = "jointbounds_l2_benchmarks")
   dots <- list(...)
   if (missing(continuous) && isTRUE(dots$interpolate)) continuous <- FALSE
@@ -157,8 +158,8 @@ l2_tipping_band <- function(surface, threshold = 0, ..., continuous = TRUE,
   if (!"endpoint_estimator" %in% names(dots) && !is.null(surface$estimator))
     dots$endpoint_estimator <- surface$estimator
   out <- do.call(l2_calibration_band, c(list(surface = surface,
-    benchmarks = benchmark, calibration = "signed", active_endpoint = "both"), dots))
-  # Both gaps are oriented <= 0: lower - target and target - upper.
+    benchmarks = benchmark, calibration = "signed", active_endpoint = endpoint), dots))
+  # Selected gaps are oriented <= 0: lower - target and target - upper.
   # Use the actual grid sets for inference, even when smooth curves are requested.
   sets <- out$compatibility
   rx <- out$radius_x

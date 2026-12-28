@@ -217,14 +217,15 @@ test_that("nesting tightens rows and ribbons stay conservative", {
   expect_true(all(w$.low == 1))
 })
 
-test_that("directional tipping keeps joint critical values and handles ties", {
+test_that("directional tipping selects scores before computing critical values and handles ties", {
   f <- make_paper_band_fixture()$surface
   f$baseline <- 1
   f$fits[[2]]$scores$eif_upper <- f$fits[[2]]$scores$eif_upper * 10000
   b <- l2_tipping_band(f, B = 99)
   both <- l2_tipping_band(f, B = 99, endpoint = "both")
   expect_equal(b$endpoint, "lower")
-  expect_equal(b$critical_value, both$critical_value)
+  expect_true(all(b$suprema <= both$suprema + 1e-12))
+  expect_equal(ncol(b$scores), nrow(f$grid))
   expect_equal(b$grid_frontier$simultaneous_high, 1)
   expect_true(is.na(both$grid_frontier$simultaneous_high))
   expect_true(b$frontier$simultaneous_high < 1)
@@ -237,4 +238,25 @@ test_that("directional tipping keeps joint critical values and handles ties", {
   neg <- l2_tipping_band(f, baseline = -1, B = 99)
   expect_equal(neg$endpoint, "upper")
   expect_equal(neg$frontier$simultaneous_high, b$frontier$simultaneous_high)
+})
+
+test_that("inactive scores do not enter tipping maxima or row adjustments", {
+  f <- make_paper_band_fixture()$surface
+  f$baseline <- 1
+  for (i in 1:2) f$fits[[i]]$scores$eif_upper <- rep(c(-1,-1,1,1),10)
+  for (ep in c("lower", "upper")) {
+    z <- l2_tipping_band(f, B = 499, seed = 28, endpoint = ep)
+    both <- l2_tipping_band(f, B = 499, seed = 28, endpoint = "both")
+    set.seed(28)
+    expected <- replicate(499, {
+      xi <- sample(c(-1,1), 40, replace = TRUE)
+      max(abs(apply(z$scores, 2, function(v) sum(xi*v)/(sqrt(40)*sd(v)))))
+    })
+    expect_equal(z$suprema, expected, tolerance = 1e-10)
+    expect_equal(as.numeric(z$critical_value),
+      as.numeric(quantile(expected, .95, type = 8)))
+    expect_true(any(both$suprema > z$suprema + 1e-8))
+    expect_equal(z$gaps$pointwise_high, z$gaps$gap + qnorm(1-.05/4)*z$gaps$se)
+    expect_equal(ncol(both$scores), 4L)
+  }
 })

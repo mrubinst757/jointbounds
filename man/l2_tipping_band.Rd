@@ -48,7 +48,8 @@ The default compares the baseline AIPW estimate to the fixed target.
 Above the target, the grid estimate and its limits use the first crossings
 of the lower endpoint and its lower and upper confidence limits, respectively.
 Below the target, use the upper endpoint and its upper and lower limits.
-The critical value still covers both endpoints. Direction selection requires
+The critical value covers only the selected endpoint(s) across the grid.
+Direction selection requires
 a consistent baseline and a fixed population contrast away from zero.
 Use endpoint = "both" near a tie to require both inequalities. This is
 also the fallback for a missing or tied baseline.
