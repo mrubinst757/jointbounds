@@ -216,3 +216,25 @@ test_that("nesting tightens rows and ribbons stay conservative", {
   expect_true(all(w$.high^2 + 1e-12 >= 16 - 12*(w$delta_M^2-1)/8))
   expect_true(all(w$.low == 1))
 })
+
+test_that("directional tipping keeps joint critical values and handles ties", {
+  f <- make_paper_band_fixture()$surface
+  f$baseline <- 1
+  f$fits[[2]]$scores$eif_upper <- f$fits[[2]]$scores$eif_upper * 10000
+  b <- l2_tipping_band(f, B = 99)
+  both <- l2_tipping_band(f, B = 99, endpoint = "both")
+  expect_equal(b$endpoint, "lower")
+  expect_equal(b$critical_value, both$critical_value)
+  expect_equal(b$grid_frontier$simultaneous_high, 1)
+  expect_true(is.na(both$grid_frontier$simultaneous_high))
+  expect_true(b$frontier$simultaneous_high < 1)
+  expect_equal(l2_tipping_band(f, threshold = 1, B = 99)$endpoint, "both")
+  for (i in 1:2) {
+    f$fits[[i]]$ate$estimate <- -rev(f$fits[[i]]$ate$estimate)
+    f$fits[[i]]$scores <- rev(f$fits[[i]]$scores)
+    names(f$fits[[i]]$scores) <- c("eif_lower", "eif_upper")
+  }
+  neg <- l2_tipping_band(f, baseline = -1, B = 99)
+  expect_equal(neg$endpoint, "upper")
+  expect_equal(neg$frontier$simultaneous_high, b$frontier$simultaneous_high)
+})

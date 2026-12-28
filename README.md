@@ -403,9 +403,13 @@ remain available through the `calibration` and `alpha` arguments.
 
 For a fixed target rather than an estimated benchmark, use
 `l2_tipping_band(surface, threshold = 0)` with a surface produced by
-`l2_sensitivity_band(..., keep_fits = TRUE)`. Descriptive
-`l2_tipping_frontier()` now uses both endpoints by default, including for
-negative estimated effects.
+`l2_sensitivity_band(..., keep_fits = TRUE)`. Both tipping functions use the lower endpoint when the
+baseline AIPW estimate exceeds the target and the upper endpoint when it
+falls below. The critical value still covers both endpoints. This assumes a
+consistent estimate and a fixed nonzero baseline contrast. Use
+`endpoint = "both"` near the target. Missing baselines and exact ties
+automatically use both inequalities. Supply `baseline = ...` for older fits
+or a results data frame. Calibration still checks both inequalities.
 
 For the paper's optional grid-free convex computation, use
 `l2_frontier_direct(data, Y, A, C, X, delta_M = .1, target = 0,

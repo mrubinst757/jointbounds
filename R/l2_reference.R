@@ -1,3 +1,21 @@
+l2_baseline_score <- function(y, a, observed, z) {
+  score <- z$mu1 - z$mu0
+  for (k in 0:1) {
+    i <- observed & a == k
+    score[i] <- score[i] + (2*k-1) * (y[i] - z[[paste0("mu",k)]][i]) /
+      (z[[paste0("e",k)]][i] * z[[paste0("rho",k)]][i])
+  }
+  score
+}
+
+l2_tipping_endpoint <- function(endpoint, baseline, threshold) {
+  if (endpoint != "auto") return(endpoint)
+  if (is.null(baseline)) return("both")
+  if (!is.numeric(baseline) || length(baseline) != 1L || !is.finite(baseline))
+    stop("baseline must be a finite numeric estimate")
+  if (baseline > threshold) "lower" else if (baseline < threshold) "upper" else "both"
+}
+
 # Structural predictions for a zero-budget AIPW reference. Each fold is
 # fitted once so both signed endpoints and both arms use the same predictions.
 l2_reference_splits <- function(data, Y, A, C, X, id, strategy, method,

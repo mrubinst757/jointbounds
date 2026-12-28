@@ -217,6 +217,7 @@ l2_sensitivity_band <- function(data, Y, A, C, X, grid,
       length(bad_points), nrow(grid),
       paste(utils::head(bad_points, 20L), collapse = ", "),
       if (length(bad_points) > 20L) ", ..." else ""), call. = FALSE)
+  out$baseline <- fits[[1L]]$baseline
   out$grid <- grid
   out$results <- cbind(grid[out$results$grid_id, , drop = FALSE], out$results)
   out$outward <- cbind(grid[out$outward$grid_id, , drop = FALSE], out$outward)

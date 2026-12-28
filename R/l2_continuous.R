@@ -374,6 +374,7 @@ l2_bounds <- function(data, Y, A, C, X,
     available = method %in% c("sharp", "both"))
 
   out <- list(
+    baseline = mean(l2_baseline_score(data[[Y]], data[[A]], data[[C]] == 0, nuisance)),
     arm = arm_df,
     ate = ate,
     diagnostics = lapply(arm, `[[`, "diagnostics"),
@@ -1270,6 +1271,7 @@ l2_sensitivity_grid <- function(data, Y, A, C, X, grid,
                      seed = seed, control = control,
                      diagnostic_control = quiet_diagnostics, cs_center = cs_center,
                      propensity_clip = propensity_clip, response_clip = response_clip)
+    if (i == 1L) baseline <- fit$baseline
     z <- fit$ate
     z$grid_id <- i
     sm <- fit$diagnostic_summary
@@ -1291,7 +1293,7 @@ l2_sensitivity_grid <- function(data, Y, A, C, X, grid,
   diagnostic_summary <- do.call(rbind, diagnostic_summaries)
   rownames(diagnostic_table) <- NULL
   rownames(diagnostic_summary) <- NULL
-  out <- list(results = do.call(rbind, ans),
+  out <- list(baseline = baseline, results = do.call(rbind, ans),
               diagnostic_table = diagnostic_table,
               diagnostic_summary = diagnostic_summary,
               diagnostics = raw_diagnostics,
@@ -1321,8 +1323,10 @@ print.jointbounds_l2_grid <- function(x, ...) {
 #'
 #' @param x Output from `l2_sensitivity_grid()` or its results data frame.
 #' @param threshold Null threshold, usually zero.
-#' @param endpoint Use both compatibility inequalities by default. Select
-#'   `"lower"` or `"upper"` only for a one-sided endpoint crossing.
+#' @param endpoint Auto uses the lower endpoint above the target and the upper
+#'   below it based on the baseline AIPW estimate. Ties or missing baselines
+#'   use both inequalities. Select "both", "lower" or "upper" explicitly to override.
+#' @param baseline Optional baseline estimate, e.g. when passing a data frame.
 #' @param plot Draw the frontier before returning it.
 #' @param interpolate If `FALSE` (the default), each reported radius is an
 #'   evaluated grid value: the first one at which the threshold is inside the
@@ -1340,9 +1344,10 @@ print.jointbounds_l2_grid <- function(x, ...) {
 #'   `tipped_on_grid = FALSE`.
 #' @export
 l2_tipping_frontier <- function(x, threshold = 0,
-                                endpoint = c("both", "lower", "upper"), plot = FALSE,
-                                interpolate = FALSE) {
-  endpoint <- match.arg(endpoint)
+                                endpoint = c("auto", "both", "lower", "upper"), plot = FALSE,
+                                interpolate = FALSE, baseline = NULL) {
+  if (is.null(baseline) && inherits(x, "jointbounds_l2_grid")) baseline <- x$baseline
+  endpoint <- l2_tipping_endpoint(match.arg(endpoint), baseline, threshold)
   if (!is.logical(interpolate) || length(interpolate) != 1L || is.na(interpolate))
     stop("interpolate must be TRUE or FALSE")
   if (interpolate) warning("Linear interpolation is descriptive: the reported radii are not evaluated grid points.", call. = FALSE)

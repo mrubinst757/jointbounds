@@ -4,36 +4,17 @@
 \alias{l2_tipping_band}
 \title{Confidence bands for a fixed-target tipping frontier}
 \usage{
-l2_tipping_band(surface, threshold = 0, ..., continuous = TRUE)
+l2_tipping_band(
+  surface,
+  threshold = 0,
+  ...,
+  continuous = TRUE,
+  endpoint = c("auto", "both", "lower", "upper"),
+  baseline = NULL
+)
 }
 \arguments{
-\item{surface}{Output from `l2_sensitivity_band(..., keep_fits = TRUE)`.}
-
-\item{continuous}{Use continuous tipping limits on both axes (default).}
-
-\item{threshold}{Fixed target, usually zero.}
-
-\item{...}{Arguments to `l2_calibration_band()`, such as `B`, `conf_level`,
-`radius_x`, `radius_y`, and `interpolate`. Both endpoints are always used.}
-}
-\value{
-A calibration-band object with `target_type = "fixed"`. The
-  `compatibility` table contains estimated, inner, and outer grid sets.
-}
-\description{
-Inverts both endpoint contrast bands for a fixed, nonestimated target.
-Unlike calibration, no benchmark influence score is subtracted.
-
-The grid_frontier table always uses evaluated radii. Its estimate is the
-first radius where the estimated interval contains the target. The low
-limit uses the first outer crossing. The high limit uses the first inner
-crossing, requiring the upper confidence limit of the lower endpoint to
-be at or below the target AND the lower confidence limit of the upper
-endpoint to be at or above it. Reversed inner limits give an empty set
-at that radius. NA for the high limit means no finite upper limit was
-established on the grid. The frontier table may instead show descriptive
-interpolation if requested. Bootstrap settings default to those stored
-in the surface unless explicitly overridden.
+\item{surface}{Output from `l2_sensitivity_band(..., keep_fits = TRUE)`.
 
 Continuous inference is the default for common radii with all other
 settings and any balance functions held fixed. At each missingness radius,
@@ -45,5 +26,34 @@ its upper limit uses convexity of the squared frontier in squared missingness
 radius. This relies on valid simultaneous grid bands. NA for an upper limit
 means no finite certificate. Chord estimates are descriptive.
 Use continuous = FALSE for grid crossings only. Explicit interpolate = TRUE
-retains the legacy descriptive option when continuous is omitted.
+retains the legacy descriptive option when continuous is omitted.}
+
+\item{threshold}{Fixed target, usually zero.}
+
+\item{...}{Arguments to `l2_calibration_band()`, such as `B`, `conf_level`,
+`radius_x`, `radius_y`, and `interpolate`.}
+
+\item{continuous}{Use continuous tipping limits on both axes (default).}
+
+\item{endpoint}{One of "auto", "both", "lower" or "upper".}
+
+\item{baseline}{Optional baseline ATE estimate overriding the stored AIPW estimate.}
+}
+\value{
+A calibration-band object with `target_type = "fixed"`. The
+  `compatibility` table contains estimated, inner, and outer grid sets.
+}
+\description{
+The default compares the baseline AIPW estimate to the fixed target.
+Above the target, the grid estimate and its limits use the first crossings
+of the lower endpoint and its lower and upper confidence limits, respectively.
+Below the target, use the upper endpoint and its upper and lower limits.
+The critical value still covers both endpoints. Direction selection requires
+a consistent baseline and a fixed population contrast away from zero.
+Use endpoint = "both" near a tie to require both inequalities. This is
+also the fallback for a missing or tied baseline.
+NA for the high limit means no finite upper limit was
+established on the grid. The frontier table may instead show descriptive
+interpolation if requested. Bootstrap settings default to those stored
+in the surface unless explicitly overridden.
 }

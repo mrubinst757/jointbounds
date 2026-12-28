@@ -21,6 +21,10 @@ test_that("initial reference reuses structural fits throughout the pipeline", {
       grid=data.frame(delta_M=c(0,.05),delta_K=c(0,.05)),bound_method=method,
       nuisance_fit=init,keep_fits=TRUE,B=12))
     expect_equal(calls,0L)
+    expect_equal(surf$baseline, init$ate$estimate)
+    tip <- l2_tipping_band(surf, B = 29)
+    expect_equal(tip$baseline, init$ate$estimate)
+    expect_equal(tip$endpoint, if (init$ate$estimate > 0) "lower" else "upper")
     expect_true(all(vapply(surf$fits,`[[`,logical(1),"reused_nuisance_fit")))
     z <- surf$fits[[1L]]
     est <- if(method=="sharp") "dr" else "eif"

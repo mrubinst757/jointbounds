@@ -7,9 +7,10 @@
 l2_tipping_frontier(
   x,
   threshold = 0,
-  endpoint = c("both", "lower", "upper"),
+  endpoint = c("auto", "both", "lower", "upper"),
   plot = FALSE,
-  interpolate = FALSE
+  interpolate = FALSE,
+  baseline = NULL
 )
 }
 \arguments{
@@ -17,8 +18,9 @@ l2_tipping_frontier(
 
 \item{threshold}{Null threshold, usually zero.}
 
-\item{endpoint}{Use both compatibility inequalities by default. Select
-`"lower"` or `"upper"` only for a one-sided endpoint crossing.}
+\item{endpoint}{Auto uses the lower endpoint above the target and the upper
+below it based on the baseline AIPW estimate. Ties or missing baselines
+use both inequalities. Select "both", "lower" or "upper" explicitly to override.}
 
 \item{plot}{Draw the frontier before returning it.}
 
@@ -28,6 +30,8 @@ interval. If `TRUE`, the crossing is instead located by straight lines
 between the two adjacent grid values and the reported radius (and the
 endpoints there) replace the grid values. Interpolated values are not
 evaluated points and are descriptive only.}
+
+\item{baseline}{Optional baseline estimate, e.g. when passing a data frame.}
 }
 \value{
 A data frame containing the first threshold crossing for each value

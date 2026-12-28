@@ -136,6 +136,7 @@ l2_cs_crossfit <- function(data, Y, A, C, X, delta = c(1, 1),
   fold_id <- if (controlled_error) rep(1L, n) else
     sample(rep(seq_len(folds), length.out = n))
   if (!is.null(cache)) fold_id <- cache$fold_id
+  baseline_score <- numeric(n)
   zero_ref <- !controlled_error && all(delta_A == 0) &&
     all((if (model == "net") delta_M else delta_R) == 0)
   ref_strategy <- moment_strategy
@@ -190,6 +191,8 @@ l2_cs_crossfit <- function(data, Y, A, C, X, delta = c(1, 1),
       if (has_oracle) ns0 <- l2_split_nuisance_oracle_error(data, X, tr, te,
         0, c(e = 0, rho = 0, regression = 0),
         c(e = 1, rho = 1, regression = 1))
+      if (a == 0L) baseline_score[te] <-
+        l2_baseline_score(data[[Y]][te], data[[A]][te], data[[C]][te] == 0, ns$test)
       e <- ns$test[[paste0("e", a)]]; rho <- ns$test[[paste0("rho", a)]]
       mu <- ns$test[[paste0("mu", a)]]
       yy <- data[[Y]][te]; y0 <- yy; y0[!is.finite(y0)] <- 0
@@ -367,6 +370,7 @@ l2_cs_crossfit <- function(data, Y, A, C, X, delta = c(1, 1),
   joint <- l2_joint_covariance(out$scores)
   out$influence_covariance <- joint$influence
   out$estimate_covariance <- joint$estimate
+  out$baseline <- mean(baseline_score)
   if (zero_ref) out$benchmark_reference <- c(
     l2_reference_scores(data,Y,A,C,fold_id,ref_splits),
     list(signature=l2_reference_signature(data,Y,A,C,X), fold_id=fold_id,

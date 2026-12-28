@@ -444,6 +444,14 @@ l2_calibration_band <- function(surface, benchmarks,
   gaps$simultaneous_low <- gaps$gap - gaps$simultaneous_critical_value * gaps$se
   gaps$simultaneous_high <- gaps$gap + gaps$simultaneous_critical_value * gaps$se
 
+  # Keep the original joint critical value when selecting the tipping direction.
+  if (isTRUE(benchmarks$fixed_target) &&
+      isTRUE(benchmarks$tipping_endpoint %in% c("lower", "upper"))) {
+    keep <- gaps$endpoint == benchmarks$tipping_endpoint
+    gaps <- gaps[keep, , drop = FALSE]
+    gaps$direction <- benchmarks$tipping_endpoint
+    score_matrix <- score_matrix[, keep, drop = FALSE]
+  }
   crossing <- function(z, value) {
     xx <- sort(unique(z[[radius_y]]))
     endpoints <- unique(z$endpoint)

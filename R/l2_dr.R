@@ -141,6 +141,7 @@ l2_sharp_crossfit <- function(data, Y, A, C, X,
   fold_id <- if (controlled_error) rep(1L, n) else
     sample(rep(seq_len(folds), length.out = n))
   if (!is.null(cache)) fold_id <- cache$fold_id
+  baseline_score <- numeric(n)
   zero_ref <- !controlled_error && all(delta_A == 0) &&
     all((if (model == "net") delta_M else delta_R) == 0)
   ref_strategy <- "three_way"
@@ -195,6 +196,8 @@ l2_sharp_crossfit <- function(data, Y, A, C, X,
       l2_add_predictor_table(predictor_checks,ns$predictor_diagnostics)
       l2_add_learner_table(predictor_checks,ns$learner_diagnostics)
       ns <- split_nonfit(ns)
+      if (a == 0L && sigma == -1) baseline_score[te] <-
+        l2_baseline_score(data[[Y]][te], data[[A]][te], data[[C]][te] == 0, ns$test)
       bp0 <- l2_basis_split(data, X, basis, tr, nonfit)
       bp <- list(train = bp0$train,
         regression = bp0$test[reg_pos, , drop = FALSE],
@@ -418,6 +421,7 @@ l2_sharp_crossfit <- function(data, Y, A, C, X,
   joint <- l2_joint_covariance(out$scores)
   out$influence_covariance <- joint$influence
   out$estimate_covariance <- joint$estimate
+  out$baseline <- mean(baseline_score)
   if (zero_ref) out$benchmark_reference <- c(
     l2_reference_scores(data,Y,A,C,fold_id,ref_splits),
     list(signature=l2_reference_signature(data,Y,A,C,X), fold_id=fold_id,

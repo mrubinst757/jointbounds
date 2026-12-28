@@ -42,12 +42,12 @@ l2_continuous_tipping <- function(out) {
     z <- out$gaps[out$gaps[[rx]] == ans[[rx]][i], , drop = FALSE]
     s <- sort(unique(z[[ry]]))
     gaps <- function(column) {
-      vapply(c("lower", "upper"), function(ep) {
+      vapply(unique(z$endpoint), function(ep) {
         r <- z[z$endpoint == ep, , drop = FALSE]
         r[[column]][match(s, r[[ry]])]
       }, numeric(length(s)))
     }
-    # Preserve two columns for singleton slices.
+    # Crossing accepts either one or both oriented gaps.
     crossing <- function(column)
       sqrt(l2_frontier_crossing(s^2, gaps(column), interpolate = TRUE))
     ans$estimate[i] <- crossing("gap")
@@ -72,16 +72,15 @@ l2_continuous_tipping <- function(out) {
 
 #' Confidence bands for a fixed-target tipping frontier
 #'
-#' Inverts both endpoint contrast bands for a fixed, nonestimated target.
-#' Unlike calibration, no benchmark influence score is subtracted.
-#'
-#' The grid_frontier table always uses evaluated radii. Its estimate is the
-#' first radius where the estimated interval contains the target. The low
-#' limit uses the first outer crossing. The high limit uses the first inner
-#' crossing, requiring the upper confidence limit of the lower endpoint to
-#' be at or below the target AND the lower confidence limit of the upper
-#' endpoint to be at or above it. Reversed inner limits give an empty set
-#' at that radius. NA for the high limit means no finite upper limit was
+#' The default compares the baseline AIPW estimate to the fixed target.
+#' Above the target, the grid estimate and its limits use the first crossings
+#' of the lower endpoint and its lower and upper confidence limits, respectively.
+#' Below the target, use the upper endpoint and its upper and lower limits.
+#' The critical value still covers both endpoints. Direction selection requires
+#' a consistent baseline and a fixed population contrast away from zero.
+#' Use endpoint = "both" near a tie to require both inequalities. This is
+#' also the fallback for a missing or tied baseline.
+#' NA for the high limit means no finite upper limit was
 #' established on the grid. The frontier table may instead show descriptive
 #' interpolation if requested. Bootstrap settings default to those stored
 #' in the surface unless explicitly overridden.
@@ -98,23 +97,30 @@ l2_continuous_tipping <- function(out) {
 #' means no finite certificate. Chord estimates are descriptive.
 #' Use continuous = FALSE for grid crossings only. Explicit interpolate = TRUE
 #' retains the legacy descriptive option when continuous is omitted.
+#' @param baseline Optional baseline ATE estimate overriding the stored AIPW estimate.
+#' @param endpoint One of "auto", "both", "lower" or "upper".
 #' @param continuous Use continuous tipping limits on both axes (default).
 #' @param threshold Fixed target, usually zero.
 #' @param ... Arguments to `l2_calibration_band()`, such as `B`, `conf_level`,
-#'   `radius_x`, `radius_y`, and `interpolate`. Both endpoints are always used.
+#'   `radius_x`, `radius_y`, and `interpolate`.
 #' @return A calibration-band object with `target_type = "fixed"`. The
 #'   `compatibility` table contains estimated, inner, and outer grid sets.
 #' @export
-l2_tipping_band <- function(surface, threshold = 0, ..., continuous = TRUE) {
+l2_tipping_band <- function(surface, threshold = 0, ..., continuous = TRUE,
+                            endpoint = c("auto", "both", "lower", "upper"),
+                            baseline = NULL) {
   if (length(threshold) != 1L || !is.finite(threshold))
     stop("threshold must be one finite number")
   if (is.null(surface$fits) || !length(surface$fits))
     stop("surface must retain fits; use keep_fits = TRUE")
+  if (is.null(baseline)) baseline <- surface$benchmark_reference$estimates[["aipw"]]
+  if (is.null(baseline)) baseline <- surface$baseline
+  endpoint <- l2_tipping_endpoint(match.arg(endpoint), baseline, threshold)
   n <- length(surface$fits[[1L]]$scores[[1L]])
   benchmark <- structure(list(results = data.frame(benchmark_id = 1L,
     label = "fixed target", estimator = "aipw", full_estimate = threshold,
     reduced_estimate = threshold), full_scores = list(aipw = numeric(n)),
-    target_scores = list(`1_aipw` = numeric(n)), fixed_target = TRUE),
+    target_scores = list(`1_aipw` = numeric(n)), fixed_target = TRUE, tipping_endpoint = endpoint),
     class = "jointbounds_l2_benchmarks")
   dots <- list(...)
   if (missing(continuous) && isTRUE(dots$interpolate)) continuous <- FALSE
@@ -143,7 +149,7 @@ l2_tipping_band <- function(surface, threshold = 0, ..., continuous = TRUE) {
   }
   if (any(names(dots) %in% c("calibration", "alpha", "active_endpoint",
                              "benchmark_estimator", "benchmarks")))
-    stop("Tipping bands use a fixed target and both endpoints")
+    stop("Tipping bands use a fixed target. Select direction with endpoint")
   # Invert the same simultaneous band as the supplied surface by default.
   for (nm in c("B", "conf_level", "multiplier", "seed"))
     if (!nm %in% names(dots) && !is.null(surface[[nm]]))
@@ -179,6 +185,8 @@ l2_tipping_band <- function(surface, threshold = 0, ..., continuous = TRUE) {
     out$inference_note <- paste("Use l2_tipping_at() for simultaneous limits between missingness radii.",
       "The chord estimate is descriptive. NA upper limits are unbounded.")
   }
+  out$baseline <- baseline
+  out$endpoint <- endpoint
   out$target_type <- "fixed"
   out$threshold <- threshold
   out$call <- match.call()
