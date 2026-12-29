@@ -31,12 +31,14 @@
 #' @param propensity_clip,response_clip Override `clip` for treatment and
 #'   response probabilities, respectively. Thresholds must lie strictly between
 #'   zero and one half. Reference fits supply both thresholds when reused.
+#' @param mass_balance Normalize arm weights and enforce total outcome mass as
+#'   in the finite sieve. FALSE uses the legacy empirical frontier.
 #' @export
 l2_frontier_direct <- function(data, Y, A, C, X, delta_M = 0, target = 0,
     basis = NULL, folds = 5L, nuisance_method = c("SuperLearner", "glm"),
     sl_lib_prop = sl_libs, sl_lib_miss = sl_libs, sl_lib_outcome = sl_libs,
     seed = 1L, nuisance = NULL, solver = NULL, solver_control = list(),
-    feasibility_tol = 1e-5, sl_libs = "SL.glm", propensity_clip = clip, response_clip = clip, clip = 1e-4) {
+    feasibility_tol = 1e-5, sl_libs = "SL.glm", propensity_clip = clip, response_clip = clip, clip = 1e-4, mass_balance = TRUE) {
   l2_validate_propensity_clip(propensity_clip)
   l2_validate_propensity_clip(response_clip, "response_clip")
   if (!requireNamespace("CVXR", quietly = TRUE))
@@ -73,10 +75,14 @@ l2_frontier_direct <- function(data, Y, A, C, X, delta_M = 0, target = 0,
     use <- which(r$obs)
     if (!length(use)) stop("Each arm must contain observed outcomes")
     w <- r$w[use] / n; Bmat <- BB[use, , drop = FALSE]
+    mass <- l2_mass_direction(Bmat, r$q[use], mass_balance, TRUE)
+    if (mass_balance) w <- w / sum(w)
     m <- CVXR::Variable(length(use)); l <- CVXR::Variable(length(use))
     constraints <- c(constraints, list(m >= r$rho[use], l >= 0,
       t(Bmat) %*% CVXR::multiply(w, m - 1) == 0,
       t(Bmat) %*% CVXR::multiply(w, l - 1) == 0))
+    if (mass$active) constraints <- c(constraints, list(
+      CVXR::sum_entries(CVXR::multiply(w * mass$z, l - m)) == 0))
     if (delta_M[a + 1L] == 0) constraints <- c(constraints, list(m == 1))
     else constraints <- c(constraints, list(
       CVXR::sum_entries(CVXR::multiply(w, CVXR::square(m - 1))) <= delta_M[a + 1L]^2))
@@ -85,7 +91,8 @@ l2_frontier_direct <- function(data, Y, A, C, X, delta_M = 0, target = 0,
     constraints <- c(constraints, list(Reduce(`+`, perspective) <= t))
     effects[[a + 1L]] <- CVXR::sum_entries(CVXR::multiply(w * r$y[use],
       CVXR::multiply(r$e[use], m) + CVXR::multiply(r$q[use], l)))
-    arms[[a + 1L]] <- list(m = m, l = l, w = w, B = Bmat, r = r, use = use)
+    arms[[a + 1L]] <- list(m = m, l = l, w = w, B = Bmat, r = r, use = use,
+                           mass_active = mass$active)
   }
   constraints <- c(constraints, list(effects[[2L]] - effects[[1L]] == target))
   problem <- CVXR::Problem(CVXR::Minimize(t), constraints)
@@ -98,17 +105,19 @@ l2_frontier_direct <- function(data, Y, A, C, X, delta_M = 0, target = 0,
   out <- list(radius = if (status == "infeasible") Inf else NA_real_,
     squared_radius = if (status == "infeasible") Inf else NA_real_,
     status = status, feasible = FALSE, delta_M = delta_M, target = target,
-    model = "net", method = "direct empirical sieve frontier", call = match.call(),
+    mass_balance = mass_balance, model = "net", method = "direct empirical sieve frontier", call = match.call(),
     inference_note = "Plug-in optimization only; no frontier confidence interval is provided.")
   if (!success) return(out)
   tv <- as.numeric(fit$getValue(t))
   tilts <- lapply(seq_along(arms), function(j) {
     z <- arms[[j]]; m <- as.numeric(fit$getValue(z$m)); l <- as.numeric(fit$getValue(z$l))
     r <- z$r; use <- z$use
-    list(arm = j - 1L, indices = use, M = m, L = l,
+    mass_error <- sum(z$w * r$q[use] * (l - m))
+    list(mass_active = z$mass_active, mass_error = mass_error, arm = j - 1L, indices = use, M = m, L = l,
       missingness_cost = sum(z$w * (m - 1)^2),
       confounding_cost = if (any(m <= 0)) Inf else sum(z$w * (l - m)^2 / m),
-      balance_error = max(abs(c(crossprod(z$B, z$w * (m - 1)),
+      balance_error = max(abs(c(if (mass_balance) mass_error else 0,
+                                  crossprod(z$B, z$w * (m - 1)),
                                   crossprod(z$B, z$w * (l - 1))))),
       pointwise_violation = max(0, r$rho[use] - m, -l),
       value = sum(z$w * r$y[use] * (r$e[use] * m + r$q[use] * l)))

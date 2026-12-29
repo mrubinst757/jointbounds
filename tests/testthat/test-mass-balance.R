@@ -24,3 +24,21 @@ test_that("propensity derivative includes the unprojected mass multiplier", {
   h <- 1e-6
   expect_equal((ev(.4+h)$H-ev(.4-h)$H)/(2*h), ev(.4)$d_e, tolerance = 1e-6)
 })
+
+test_that("direct sieve preserves mass under outcome translation", {
+  skip_if_not_installed("CVXR")
+  d <- data.frame(Y = c(0, 0, 0, -1, 0, 1), A = rep(0:1, each = 3), C = 0)
+  e <- c(.5, .5, .5, .25, .5, .75)
+  nuis <- list(e0 = 1-e, e1 = e, rho0 = rep(1, 6), rho1 = rep(1, 6),
+               mu0 = rep(0, 6), mu1 = rep(0, 6))
+  fit <- function(y, mass = TRUE) l2_frontier_direct(transform(d, Y = y),
+    "Y", "A", "C", character(), target = -4/11 + .03, nuisance = nuis,
+    solver = "ECOS", mass_balance = mass)
+  z <- fit(d$Y)
+  expect_true(z$feasible)
+  expect_true(z$arms[[2]]$mass_active)
+  expect_false(z$arms[[1]]$mass_active)
+  expect_lt(abs(z$arms[[2]]$mass_error), 1e-6)
+  expect_equal(z$radius, fit(d$Y + 5)$radius, tolerance = 1e-4)
+  expect_false(fit(d$Y, FALSE)$arms[[2]]$mass_active)
+})
