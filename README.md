@@ -643,3 +643,16 @@ in the cross-fitted result before interpreting intervals.
 
 Cross-fitting reuses the second-moment regression. The plug-in estimator
 fits a second-moment regression on each training fold with the outcome learner.
+
+### Mass balance in the finite sieve
+
+By default the sharp sieve balances the total outcome weight within each
+arm. Together with the intercept, the extra equation E[(1-e)(L-M)] = 0
+makes the plug-in arm endpoints shift by the same amount when a constant
+is added to every outcome. The solver drops this equation if it is redundant,
+for example with a constant propensity or zero confounding radius. For
+cross-fitting, the propensity derivative also includes the fitted multiplier.
+Check the solver diagnostics for the mass residual and near redundancy.
+Use `mass_balance = FALSE` to reproduce the earlier sieve and its unnormalized
+weights. The CS calculation is unchanged. Finite-basis intervals are outer
+bounds and can still depend on the basis.

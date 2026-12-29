@@ -9,9 +9,13 @@ l2_sharp_crossfit (data, Y, A, C, X, delta = c(1, 1), delta_R = c(0.2, 0.2), del
     nuisance_source = c("estimated", "oracle_error"), nuisance_error_rate = 0.25, nuisance_error_scale = 1,
     nuisance_error_sign = c(e = 1, rho = -1, regression = 1), delta_K = NULL, propensity_clip = clip,
     sl_libs = "SL.glm", response_clip = clip, clip = 1e-04, nuisance_fit = NULL, learner_fallback = c("error", "glm"),
-    sl_lib_second_stage = NULL, second_stage_method = NULL)
+    sl_lib_second_stage = NULL, second_stage_method = NULL, mass_balance = TRUE)
 }
 \arguments{
+  \item{mass_balance}{For sieve fits, enforce the additional balance equation
+  \eqn{E[(1-e_a)(L-M)]=0} and normalize respondent weights within each
+  arm. The equation is omitted when implied by existing constraints.
+  Set to \code{FALSE} for the legacy fit. CS bounds are unchanged.}
 \item{learner_fallback}{On SuperLearner failure, stop with the original error by default (\code{"error"}). The explicit \code{"glm"} option permits a substitute GLM with a warning. Initial-fit reuse inherits its saved policy. Older caches default to error for new regressions; cached predictions are not recomputed. The legacy benchmark strategy supports error only.}
 \item{nuisance_fit}{Reusable output from \code{l2_initial_fit()}. Supplies cached structural predictions, folds, seed, structural learners, and clipping. Requires the same ordered data. Sharp estimation requires the three-way strategy. Dual fitting and second-stage regressions still run separately.}
 \item{clip}{Common two-sided clipping threshold, default 1e-4. Probabilities are restricted to [clip, 1-clip]; no observations are removed.}

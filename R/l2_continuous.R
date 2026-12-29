@@ -100,6 +100,8 @@ l2_finish_dual <- function(ans, model, sigma, rad_missingness, rad_K,
   ans[names(hessian)] <- hessian
 
   codes <- character()
+  if (isTRUE(ans$mass_active) && ans$mass_residual_scale < 1e-6)
+    codes <- c(codes, "mass_balance_nearly_redundant")
   if (!isTRUE(ans$convergence == 0L)) codes <- c(codes, "optimizer_nonconvergence")
   if (!is.finite(ans$value) || !is.finite(ans$primal_value))
     codes <- c(codes, "nonfinite_objective")
@@ -168,6 +170,9 @@ l2_dual_diagnostic_row <- function(z, arm, endpoint) {
     convergence = z$convergence,
     optimizer_message = if (is.null(z$message)) "" else as.character(z$message),
     maximum_normalization_error = z$maximum_normalization_error,
+    mass_active = isTRUE(z$mass_active),
+    mass_error = if (is.null(z$mass_error)) NA_real_ else z$mass_error,
+    mass_multiplier = if (is.null(z$mass_multiplier)) NA_real_ else z$mass_multiplier,
     maximum_budget_violation = z$maximum_budget_violation,
     primal_dual_gap = z$primal_dual_gap,
     lambda_missingness = z$lambda_missingness, lambda_K = z$lambda_K,
@@ -289,6 +294,9 @@ l2_diagnostic_note <- function() paste(
 #'   for the CS interaction term (default FALSE). The plug-in method fits
 #'   its conditional second moment on each training fold using the outcome
 #'   learner. FALSE restores the uncentered fourth moment.
+#' @param mass_balance Enforce one additional sharp balance equation per arm,
+#'   E[(1-e)(L-M)] = 0, when independent of existing constraints. This preserves
+#'   the mass of the population outcome weights. FALSE fits the legacy sieve.
 #' @export
 l2_bounds <- function(data, Y, A, C, X,
                       delta = c(1, 1),
@@ -309,7 +317,7 @@ l2_bounds <- function(data, Y, A, C, X,
                       keep_nuisance = FALSE,
                       return_true_bounds = FALSE,
                       delta_K = NULL, sl_libs = "SL.glm", propensity_clip = clip, response_clip = clip, clip = 1e-4,
-                      cs_center = FALSE) {
+                      cs_center = FALSE, mass_balance = TRUE) {
   l2_check_cs_center(cs_center)
   l2_validate_propensity_clip(propensity_clip)
   l2_validate_propensity_clip(response_clip, "response_clip")
@@ -345,7 +353,7 @@ l2_bounds <- function(data, Y, A, C, X,
       delta = delta[a + 1L], delta_R = delta_R[a + 1L],
       delta_A = delta_A[a + 1L], delta_M = delta_M[a + 1L],
       model = model, method = method, control = control,
-      diagnostic_control = diagnostic_control
+      diagnostic_control = diagnostic_control, mass_balance = mass_balance
     )
   }
 
@@ -383,7 +391,7 @@ l2_bounds <- function(data, Y, A, C, X,
     diagnostic_note = l2_diagnostic_note(),
     parameters = list(delta = delta, delta_R = delta_R,
                       delta_A = delta_A, delta_K = delta_A, delta_M = delta_M,
-                      model = model, method = method, cs_center = cs_center),
+                      model = model, method = method, cs_center = cs_center, mass_balance = mass_balance),
     nuisance_method = nuisance_method,
     moment_check = l2_moment_check(inp$y[inp$C == 0]),
     call = match.call()
@@ -396,7 +404,7 @@ l2_bounds <- function(data, Y, A, C, X,
     if (method %in% c("sharp", "both"))
       true_list$sharp <- l2_oracle_sharp_reference(data, delta, delta_R,
         delta_A, delta_M = delta_M, model = model, basis = basis,
-        control = control, return_details = TRUE)
+        control = control, return_details = TRUE, mass_balance = mass_balance)
     out$true_bounds <- if (length(true_list) == 1L) true_list[[1L]] else true_list
     out$true_bounds_note <- paste(
       "Oracle Monte Carlo bounds use complete potential outcomes and true",
@@ -481,6 +489,9 @@ print.jointbounds_l2 <- function(x, ...) {
 #' @param propensity_clip,response_clip Override `clip` for treatment and
 #'   response probabilities, respectively. Thresholds must lie strictly between
 #'   zero and one half. Reference fits supply both thresholds when reused.
+#' @param mass_balance Enforce one additional sharp balance equation per arm,
+#'   E[(1-e)(L-M)] = 0, when independent of existing constraints. This preserves
+#'   the mass of the population outcome weights. FALSE fits the legacy sieve.
 #' @export
 l2_linf_bounds <- function(data, Y, A, C, X, delta = c(1, 1),
                            delta_R_inf = c(0, 0),
@@ -491,7 +502,7 @@ l2_linf_bounds <- function(data, Y, A, C, X, delta = c(1, 1),
                            sl_lib_outcome = sl_libs, basis = NULL,
                            max_n = 1000L, seed = 1L,
                            model = c("net", "separated"),
-                           delta_M_inf = delta_R_inf, delta_K_inf = NULL, sl_libs = "SL.glm", propensity_clip = clip, response_clip = clip, clip = 1e-4) {
+                           delta_M_inf = delta_R_inf, delta_K_inf = NULL, sl_libs = "SL.glm", propensity_clip = clip, response_clip = clip, clip = 1e-4, mass_balance = TRUE) {
   l2_validate_propensity_clip(propensity_clip)
   l2_validate_propensity_clip(response_clip, "response_clip")
   method <- match.arg(method)
@@ -524,7 +535,7 @@ l2_linf_bounds <- function(data, Y, A, C, X, delta = c(1, 1),
         lower = r$psi - rad, upper = r$psi + rad, reference = r$psi)
     }
     if (method %in% c("sharp", "both")) {
-      lp <- l2_linf_arm_lp(r, B, box, max_n)
+      lp <- l2_linf_arm_lp(r, B, box, max_n, mass_balance)
       h <- h + 1L
       arm_rows[[h]] <- data.frame(arm = a, method = "linf_sharp_sieve",
         lower = lp$lower, upper = lp$upper, reference = r$psi)
@@ -542,7 +553,7 @@ l2_linf_bounds <- function(data, Y, A, C, X, delta = c(1, 1),
   out <- list(arm = arm, ate = ate, diagnostics = diagnostics,
     parameters = list(delta = delta, delta_M_inf = delta_M_inf,
       delta_R_inf = delta_R_inf, delta_A_inf = delta_A_inf,
-      delta_K_inf = delta_A_inf, model = model, method = method),
+      delta_K_inf = delta_A_inf, model = model, method = method, mass_balance = mass_balance),
     call = match.call())
   class(out) <- c("jointbounds_linf", "list")
   out
@@ -569,7 +580,7 @@ l2_linf_box <- function(model, pi, delta, delta_M_inf, delta_R_inf,
        c_minus = m_down + q * k_down * (1 - m_down))
 }
 
-l2_linf_arm_lp <- function(r, B, box, max_n) {
+l2_linf_arm_lp <- function(r, B, box, max_n, mass_balance = TRUE) {
   if (!requireNamespace("lpSolve", quietly = TRUE))
     stop("Sharp L-infinity bounds require the suggested package lpSolve")
   all_use <- which(r$obs)
@@ -589,6 +600,8 @@ l2_linf_arm_lp <- function(r, B, box, max_n) {
   ## nonnegative K, even when a symmetric radius exceeds one.
   mlo <- box$m_lower[use]; mup <- box$m_upper[use]
   klo <- box$k_lower; kup <- box$k_upper
+  mass <- l2_mass_direction(BB, q, mass_balance, any(klo != 1 | kup != 1))
+  if (mass_balance) ww <- ww / sum(ww)
   eqM <- cbind(t(BB * ww), matrix(0, ncol(BB), m))
   eqL <- cbind(matrix(0, ncol(BB), m), t(BB * ww))
   rhsM <- colSums(BB * ww)
@@ -597,6 +610,11 @@ l2_linf_arm_lp <- function(r, B, box, max_n) {
   dirs <- c(rep("=", 2 * ncol(BB)), rep("<=", m), rep(">=", m),
             rep("<=", m), rep(">=", m))
   rhs <- c(rhsM, rhsM, mup, mlo, rep(0, 2 * m))
+  if (mass$active) {
+    Acon <- rbind(Acon, c(-ww * mass$z, ww * mass$z))
+    dirs <- c(dirs, "=")
+    rhs <- c(rhs, 0)
+  }
   objective <- c(ww * y * e, ww * y * q)
   lo <- lpSolve::lp("min", objective, Acon, dirs, rhs)
   hi <- lpSolve::lp("max", objective, Acon, dirs, rhs)
@@ -737,7 +755,7 @@ l2_plugin_nu2 <- function(data, Y, A, C, X, a, fold, method, library, mu) {
 
 l2_arm_bounds <- function(y, A, C, a, nuisance, basis, delta, delta_R,
                           delta_A, delta_M, model, method, control,
-                          diagnostic_control = list()) {
+                          diagnostic_control = list(), mass_balance = TRUE) {
   r <- l2_reference_quantities(y, A, C, a, nuisance)
   b <- delta * r$pi
   VR <- mean(r$w * b^2 * r$z^2)
@@ -765,10 +783,10 @@ l2_arm_bounds <- function(y, A, C, a, nuisance, basis, delta, delta_R,
   if (method %in% c("sharp", "both")) {
     lo <- l2_dual_arm(r, basis, b, delta_R, delta_A, delta_M,
                       model, sigma = -1, control = control,
-                      diagnostic_control = diagnostic_control)
+                      diagnostic_control = diagnostic_control, mass_balance = mass_balance)
     hi <- l2_dual_arm(r, basis, b, delta_R, delta_A, delta_M,
                       model, sigma = 1, control = control,
-                      diagnostic_control = diagnostic_control)
+                      diagnostic_control = diagnostic_control, mass_balance = mass_balance)
     rows[[length(rows) + 1L]] <- data.frame(
       arm = a, method = "sharp_sieve", lower = -lo$value,
       upper = hi$value, reference = r$psi
@@ -778,15 +796,38 @@ l2_arm_bounds <- function(y, A, C, a, nuisance, basis, delta, delta_R,
   list(summary = do.call(rbind, rows), diagnostics = diag, psi = r$psi)
 }
 
+# Remove the existing balance span only to condition the optimization.
+# Scoring always uses the original q and the back-transformed multipliers.
+l2_mass_direction <- function(B, q, enabled, confounding) {
+  if (!is.logical(enabled) || length(enabled) != 1L || is.na(enabled))
+    stop("mass_balance must be TRUE or FALSE")
+  co <- numeric(ncol(B))
+  sc <- 0
+  z <- numeric(length(q))
+  if (enabled && confounding) {
+    co <- stats::lm.fit(B, q, tol = 1e-12)$coefficients
+    co[is.na(co)] <- 0
+    z <- q - drop(B %*% co)
+    sc <- sqrt(mean(z^2))
+    if (sc > 1e-12) z <- z / sc
+  }
+  list(active = sc > 1e-12, z = z, projection = co, scale = sc)
+}
+
 l2_dual_arm <- function(r, B, b, delta_R, delta_A, delta_M,
                         model, sigma, control,
-                        diagnostic_control = list()) {
+                        diagnostic_control = list(), mass_balance = TRUE) {
   use <- which(r$obs)
   if (!length(use)) stop("No observed outcomes in arm")
   y <- r$y[use]; e <- r$e[use]; q <- r$q[use]
   rho <- r$rho[use]; bb <- b[use]; ww <- r$w[use] / length(r$w)
   BB <- B[use, , drop = FALSE]
   p <- ncol(BB)
+  mass <- l2_mass_direction(BB, q, mass_balance, delta_A > 0)
+  extra <- as.integer(mass$active)
+  if (mass_balance) ww <- ww / sum(ww)
+  center <- if (mass_balance && all(BB[, 1] == 1)) sum(ww*y) else 0
+  y <- y - center
   eps <- 1e-8
   radR <- if (model == "separated") delta_R else delta_M
   # The value and all multipliers scale linearly with outcome units.
@@ -797,12 +838,41 @@ l2_dual_arm <- function(r, B, b, delta_R, delta_A, delta_M,
   unit <- if (peak > 0) peak * sqrt(mean((y / peak)^2)) else 1
   start_lambda <- function(radius) log(unit) - log(2) - log(radius)
   controls <- function(k) utils::modifyList(list(maxit = 1000, reltol = 1e-9,
-    fnscale = unit, parscale = c(rep(1, k), rep(unit, k * p))), control)
+    fnscale = unit, parscale = c(rep(1, k), rep(unit, k * p + extra))), control)
   diagnostic_control <- l2_diagnostic_control(diagnostic_control,
                                                compute_hessian = FALSE)
-  finish <- function(ans, hessian = NULL, hessian_expected = FALSE)
+  finish <- function(ans, hessian = NULL, hessian_expected = FALSE) {
+    # Undo the residualization and the internal outcome translation. In the
+    # original coordinates the Lagrangian contains -xi*q*(L-M).
+    par <- ans$coefficients
+    ia <- 2L + seq_len(p)
+    ib <- ia + p
+    xi <- 0
+    shift <- sigma * center
+    if (mass$active) {
+      xi <- par[3L + 2L*p] / mass$scale
+      if (!fixed_M) par[ia] <- par[ia] - xi * mass$projection
+      par[ib] <- par[ib] + xi * mass$projection
+      xi <- xi + shift
+      par[3L + 2L*p] <- xi
+    } else if (delta_A > 0 && mass_balance) {
+      if (!fixed_M) par[ia] <- par[ia] + shift * mass$projection
+      par[ib] <- par[ib] - shift * mass$projection
+    }
+    if (!fixed_M) par[ia[1]] <- par[ia[1]] - shift
+    ans$coefficients <- par
+    ans$mass_balance <- mass_balance
+    ans$mass_active <- mass$active
+    ans$mass_multiplier <- xi
+    ans$mass_residual_scale <- mass$scale
+    ans$value <- ans$value + shift
+    ans$primal_value <- ans$primal_value + shift
+    if (is.null(ans$mass_error)) ans$mass_error <- 0
+    if (mass_balance)
+      ans$maximum_normalization_error <- max(ans$maximum_normalization_error, abs(ans$mass_error))
     l2_finish_dual(ans, model, sigma, radR, delta_A,
                    diagnostic_control, hessian, hessian_expected)
+  }
   fixed_M <- radR == 0 || (model == "separated" && all(bb <= eps))
   if (fixed_M) {
     ## A zero missingness budget (or a zero prevalence envelope everywhere)
@@ -825,6 +895,7 @@ l2_dual_arm <- function(r, B, b, delta_R, delta_A, delta_M,
     objectiveA <- function(par, details = FALSE) {
       lamA <- exp(par[1])
       beta <- drop(BB %*% par[1 + seq_len(p)])
+      if (mass$active) beta <- beta - par[p+2L] * mass$z
       L <- pmax(0, 1 + (sigma * y * q + beta) / (2 * lamA))
       divA <- (L - 1)^2
       H <- sigma * y * (e + q * L) + beta * (L - 1) - lamA * divA
@@ -835,7 +906,7 @@ l2_dual_arm <- function(r, B, b, delta_R, delta_A, delta_M,
       list(value = val, L = L, divA = sum(ww * divA),
         normL = normL, lamA = lamA, primal = primal)
     }
-    initA <- c(start_lambda(delta_A), rep(0, p))
+    initA <- c(start_lambda(delta_A), rep(0, p + extra))
     ctlA <- controls(1L)
     fitA <- stats::optim(initA, objectiveA, method = "BFGS", control = ctlA)
     detA <- objectiveA(fitA$par, details = TRUE)
@@ -850,7 +921,7 @@ l2_dual_arm <- function(r, B, b, delta_R, delta_A, delta_M,
       divergence_R = 0, divergence_A = detA$divA,
       normalization_M = rep(0, p), normalization_L = detA$normL,
       coefficients = c(Inf, fitA$par[1], rep(0, p), fitA$par[-1]),
-      primal_value = detA$primal,
+      mass_error = sum(ww*q*(detA$L-1)), primal_value = detA$primal,
       primal_dual_gap = detA$value - detA$primal,
       maximum_normalization_error = max_norm,
       maximum_budget_violation = max_budget,
@@ -908,6 +979,11 @@ l2_dual_arm <- function(r, B, b, delta_R, delta_A, delta_M,
     lamR <- exp(par[1]); lamA <- exp(par[2])
     alpha <- drop(BB %*% par[2 + seq_len(p)])
     beta <- drop(BB %*% par[2 + p + seq_len(p)])
+    if (mass$active) {
+      adjustment <- par[3L + 2L*p] * mass$z
+      alpha <- alpha + adjustment
+      beta <- beta - adjustment
+    }
     K <- pmax(0, 1 + (sigma * y * q + beta) / (2 * lamA))
     if (model == "separated") {
       M0 <- 1 + bb^2 / (2 * lamR) *
@@ -935,7 +1011,7 @@ l2_dual_arm <- function(r, B, b, delta_R, delta_A, delta_M,
          divA = sum(ww * divA), normM = normM,
          normL = normL, lamR = lamR, lamA = lamA, primal = primal)
   }
-  init <- c(start_lambda(radR), start_lambda(delta_A), rep(0, 2 * p))
+  init <- c(start_lambda(radR), start_lambda(delta_A), rep(0, 2 * p + extra))
   ctl <- controls(2L)
   fit <- stats::optim(init, objective, method = "BFGS", control = ctl)
   det <- objective(fit$par, details = TRUE)
@@ -952,6 +1028,7 @@ l2_dual_arm <- function(r, B, b, delta_R, delta_A, delta_M,
        lambda_R = det$lamR, lambda_A = det$lamA,
        divergence_R = det$divR, divergence_A = det$divA,
        normalization_M = det$normM, normalization_L = det$normL,
+       mass_error = sum(ww*q*(det$L-det$M)),
        coefficients = fit$par, primal_value = det$primal,
        primal_dual_gap = det$value - det$primal,
        maximum_normalization_error = max_norm,
@@ -1234,6 +1311,9 @@ l2_oracle_cs <- function(data, delta, delta_R, delta_A, delta_M, model,
 #' @param propensity_clip,response_clip Override `clip` for treatment and
 #'   response probabilities, respectively. Thresholds must lie strictly between
 #'   zero and one half. Reference fits supply both thresholds when reused.
+#' @param mass_balance Enforce one additional sharp balance equation per arm,
+#'   E[(1-e)(L-M)] = 0, when independent of existing constraints. This preserves
+#'   the mass of the population outcome weights. FALSE fits the legacy sieve.
 #' @export
 l2_sensitivity_grid <- function(data, Y, A, C, X, grid,
                                 delta = c(1, 1), model = c("net", "separated"),
@@ -1244,7 +1324,7 @@ l2_sensitivity_grid <- function(data, Y, A, C, X, grid,
                                 sl_lib_outcome = sl_libs,
                                 basis = NULL, seed = 1L, control = list(),
                                 diagnostic_control = list(), sl_libs = "SL.glm", propensity_clip = clip, response_clip = clip, clip = 1e-4,
-                                cs_center = FALSE) {
+                                cs_center = FALSE, mass_balance = TRUE) {
   l2_check_cs_center(cs_center)
   l2_validate_propensity_clip(propensity_clip)
   l2_validate_propensity_clip(response_clip, "response_clip")
@@ -1278,7 +1358,7 @@ l2_sensitivity_grid <- function(data, Y, A, C, X, grid,
                      sl_lib_prop = sl_lib_prop, sl_lib_miss = sl_lib_miss,
                      sl_lib_outcome = sl_lib_outcome,
                      seed = seed, control = control,
-                     diagnostic_control = quiet_diagnostics, cs_center = cs_center,
+                     diagnostic_control = quiet_diagnostics, cs_center = cs_center, mass_balance = mass_balance,
                      propensity_clip = propensity_clip, response_clip = response_clip)
     if (i == 1L) baseline <- fit$baseline
     z <- fit$ate

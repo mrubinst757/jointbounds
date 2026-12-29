@@ -7,7 +7,7 @@ l2_sensitivity_grid (data, Y, A, C, X, grid, delta = c(1, 1), model = c("net", "
     "cs", "sharp"), folds = 5L, nuisance_method = c("SuperLearner", "glm"), sl_lib_prop = sl_libs,
     sl_lib_miss = sl_libs, sl_lib_outcome = sl_libs, basis = NULL, seed = 1L, control = list(),
     diagnostic_control = list(), sl_libs = "SL.glm", propensity_clip = clip, response_clip = clip,
-    clip = 1e-04, cs_center = FALSE)
+    clip = 1e-04, cs_center = FALSE, mass_balance = TRUE)
 
 \method{print}{jointbounds_l2_grid}(x, ...)
 
@@ -16,6 +16,10 @@ l2_tipping_frontier(x, threshold = 0, endpoint = c("both", "lower", "upper"), pl
 \method{plot}{jointbounds_l2_frontier}(x, ...)
 }
 \arguments{
+  \item{mass_balance}{For sieve fits, enforce the additional balance equation
+  \eqn{E[(1-e_a)(L-M)]=0} and normalize respondent weights within each
+  arm. The equation is omitted when implied by existing constraints.
+  Set to \code{FALSE} for the legacy fit. CS bounds are unchanged.}
   \item{cs_center}{The default uses the uncentered fourth moment. Set \code{TRUE} to center squared residuals by their conditional mean. This can tighten the population bound but may increase truncation of estimated interaction moments.}
 \item{clip}{Common two-sided clipping threshold, default 1e-4. Probabilities are restricted to [clip, 1-clip]; no observations are removed.}
 \item{propensity_clip, response_clip}{Overrides for treatment and response probabilities. Both must be finite scalars strictly between zero and 0.5. Reused reference fits supply both settings; older fits use response clipping at 1e-4.}

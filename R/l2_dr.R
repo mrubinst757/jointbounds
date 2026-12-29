@@ -62,6 +62,9 @@
 #'   `predictor_diagnostics` records fold/model-specific design rank, constant
 #'   predictors, duplicate columns and numerical dependencies. Checks warn
 #'   without removing predictors, including SL.glm internal training subsets.
+#' @param mass_balance Enforce one additional sharp balance equation per arm,
+#'   E[(1-e)(L-M)] = 0, when independent of existing constraints. This preserves
+#'   the mass of the population outcome weights. FALSE fits the legacy sieve.
 #' @export
 l2_sharp_crossfit <- function(data, Y, A, C, X,
                               delta = c(1, 1), delta_R = c(.2, .2),
@@ -82,7 +85,7 @@ l2_sharp_crossfit <- function(data, Y, A, C, X,
                                                       regression = 1),
                               delta_K = NULL, propensity_clip = clip, sl_libs = "SL.glm", response_clip = clip, clip = 1e-4, nuisance_fit = NULL, learner_fallback = c("error", "glm"),
                               sl_lib_second_stage = NULL,
-                              second_stage_method = NULL) {
+                              second_stage_method = NULL, mass_balance = TRUE) {
   common_library_supplied <- !missing(sl_libs)
   outcome_library_supplied <- !missing(sl_lib_outcome)
   nuisance_method_supplied <- !missing(nuisance_method)
@@ -212,7 +215,7 @@ l2_sharp_crossfit <- function(data, Y, A, C, X,
         dual0 <- l2_dual_arm(r0, bp$train,
           delta[a + 1L] * r0$pi, delta_R[a + 1L], delta_A[a + 1L],
           delta_M[a + 1L], model, sigma, control,
-          diagnostic_control = diagnostic_control)
+          diagnostic_control = diagnostic_control, mass_balance = mass_balance)
       }
       dual_nuisance <- ns$train
       rtr <- l2_reference_quantities(data[[Y]][tr], data[[A]][tr],
@@ -221,7 +224,7 @@ l2_sharp_crossfit <- function(data, Y, A, C, X,
       dual <- l2_dual_arm(rtr, bp$train, btr, delta_R[a + 1L],
                           delta_A[a + 1L], delta_M[a + 1L], model,
                           sigma, control,
-                          diagnostic_control = diagnostic_control)
+                          diagnostic_control = diagnostic_control, mass_balance = mass_balance)
       par <- dual$coefficients
       regression_eval <- l2_dual_evaluate(
         y = data[[Y]][reg], A = data[[A]][reg], C = data[[C]][reg], a = a,
@@ -271,6 +274,7 @@ l2_sharp_crossfit <- function(data, Y, A, C, X,
       S <- as.numeric(data[[A]][te] == a & data[[C]][te] == 0)
       Hobs <- test_eval$H; Hobs[!is.finite(Hobs)] <- 0
       plugin <- S / (e * rho) * Hobs
+      if (mass_balance && any(S > 0)) plugin <- plugin / mean(S / (e * rho))
       dr <- mH + S / (e * rho) * (Hobs - mH) +
         de * (as.numeric(data[[A]][te] == a) - e) +
         drho * as.numeric(data[[A]][te] == a) / e *
@@ -414,6 +418,7 @@ l2_sharp_crossfit <- function(data, Y, A, C, X,
               call = match.call())
   out$predictor_diagnostics <- l2_predictor_table(predictor_checks)
   out$learner_diagnostics <- l2_learner_table(predictor_checks)
+  out$parameters$mass_balance <- mass_balance
   out$parameters$learner_fallback <- learner_fallback
   out$parameters$second_stage_method <- requested_second_stage_method
   out$parameters$sl_lib_second_stage <- second_stage_library
@@ -751,6 +756,9 @@ l2_dual_evaluate <- function(y, A, C, a, nuisance, B, delta, par, sigma,
   lamR <- exp(par[1]); lamA <- exp(par[2])
   alpha <- drop(B %*% par[2 + seq_len(p)])
   beta <- drop(B %*% par[2 + p + seq_len(p)])
+  xi <- if (length(par) == 3L + 2L*p) par[3L + 2L*p] else 0
+  alpha <- alpha + xi * q
+  beta <- beta - xi * q
   yy <- y; yy[!is.finite(yy)] <- 0
   no_A <- is.infinite(lamA)
   fixed_M <- is.infinite(lamR)
@@ -779,7 +787,7 @@ l2_dual_evaluate <- function(y, A, C, a, nuisance, B, delta, par, sigma,
   Fm <- Fbase - penalty_gradient
   active <- !fixed_M & M <= lower + boundary_tol
   eta <- ifelse(active, pmax(0, -Fm), 0)
-  d_e <- sigma * yy * (M - L)
+  d_e <- (sigma * yy - xi) * (M - L)
   d_rho <- if (fixed_M) rep(0, n) else if (model == "separated")
     -2 * lamR * delta * (M - 1)^2 / pmax(b^3, eps) - delta * eta else
     -eta
@@ -789,7 +797,7 @@ l2_dual_evaluate <- function(y, A, C, a, nuisance, B, delta, par, sigma,
        eta = eta, active = active, obs = obs)
 }
 
-#' Simulate plug-in versus DR sharp-bound performance
+#' Simulate plug-in versus one-step sieve performance
 #'
 #' @param B Number of Monte Carlo replications.
 #' @param n Sample size per replication.
@@ -885,7 +893,7 @@ l2_compare_dr_plugin <- function(B = 200L, n = 1000L,
     oracle_parameters, model = linf_model)
   linf_sharp_bounds <- if (linf_method %in% c("sharp", "both"))
     l2_oracle_linf_sharp_bounds(calibration_data, oracle_parameters,
-      basis = dots$basis, max_n = linf_max_n, model = linf_model) else NULL
+      basis = dots$basis, max_n = linf_max_n, model = linf_model, mass_balance = !identical(dots$mass_balance, FALSE)) else NULL
   use_oracle <- parameter_evaluation == "oracle" ||
     (parameter_evaluation == "auto" && !sensitivity_given)
   if (use_oracle) {
@@ -905,7 +913,8 @@ l2_compare_dr_plugin <- function(B = 200L, n = 1000L,
       delta_R = if (is.null(dots$delta_R)) c(.2, .2) else dots$delta_R,
       delta_A = if (is.null(dots$delta_A)) c(.2, .2) else dots$delta_A,
       delta_M = dots$delta_M, model = dots$model,
-      basis = dots$basis, control = if (is.null(dots$control)) list() else dots$control)
+      basis = dots$basis, control = if (is.null(dots$control)) list() else dots$control,
+      mass_balance = !identical(dots$mass_balance, FALSE))
   }
   if (length(truth) != 2L || any(!is.finite(truth)))
     stop("truth must contain finite lower and upper endpoints")
@@ -932,7 +941,7 @@ l2_compare_dr_plugin <- function(B = 200L, n = 1000L,
     }
     if (l2_method %in% c("cs", "both")) {
       cs_args <- args
-      cs_args[c("basis", "control", "boundary_tol", "diagnostic_control")] <- NULL
+      cs_args[c("basis", "mass_balance", "control", "boundary_tol", "diagnostic_control")] <- NULL
       fits$cs <- try(do.call(l2_cs_crossfit, cs_args), silent = TRUE)
     }
     bad <- vapply(fits, inherits, logical(1), "try-error")
@@ -1019,7 +1028,8 @@ l2_compare_dr_plugin <- function(B = 200L, n = 1000L,
     delta_A = oracle_parameters$delta_A,
     delta_M = oracle_parameters$delta_M,
     model = comparison_model, basis = dots$basis,
-    control = if (is.null(dots$control)) list() else dots$control)
+    control = if (is.null(dots$control)) list() else dots$control,
+      mass_balance = !identical(dots$mass_balance, FALSE))
   comparison_cs <- l2_oracle_cs(calibration_data,
     oracle_parameters$delta, oracle_parameters$delta_R,
     oracle_parameters$delta_A, oracle_parameters$delta_M,
@@ -1169,6 +1179,8 @@ l2_oracle_sensitivity_parameters <- function(data, nodes = 200L) {
          "The prevalence envelope and informative-missingness radius are zero under MAR.",
          "L2 radii use Monte Carlo over the supplied X distribution with",
          nodes, "deterministic quantile-quadrature nodes per X.",
+         "Finite L-infinity radii maximize over the supplied covariates.",
+         "They may understate population suprema on unbounded support.",
          "delta_K is the reported name for the backward-compatible delta_A argument.",
          "Set confounding_strength=0 to recover delta_K=0."))
 }
@@ -1222,7 +1234,7 @@ l2_oracle_linf_outer_bounds <- function(data, parameters, nodes = 200L,
 
 l2_oracle_linf_sharp_bounds <- function(data, parameters, basis = NULL,
                                         max_n = 1000L,
-                                        model = c("net", "separated")) {
+                                        model = c("net", "separated"), mass_balance = TRUE) {
   model <- match.arg(model)
   if (!requireNamespace("lpSolve", quietly = TRUE))
     stop("linf_method = 'sharp' requires the lpSolve package")
@@ -1252,7 +1264,7 @@ l2_oracle_linf_sharp_bounds <- function(data, parameters, basis = NULL,
     if (!any(r$obs)) stop("No respondents in arm ", a)
     box <- l2_linf_box(model, r$pi, parameters$delta[a + 1L], rM[a + 1L],
       parameters$delta_R_inf[a + 1L], parameters$delta_A_inf[a + 1L], r$q)
-    lp <- l2_linf_arm_lp(r, B, box, max_n = nrow(data))
+    lp <- l2_linf_arm_lp(r, B, box, max_n = nrow(data), mass_balance = mass_balance)
     arm[a + 1L, ] <- c(lp$lower, lp$upper)
     diagnostics[[a + 1L]] <- lp$diagnostics
   }
@@ -1269,7 +1281,7 @@ l2_oracle_sharp_reference <- function(data, delta, delta_R, delta_A,
                                       delta_M = delta_R,
                                       model = c("net", "separated"),
                                       basis = NULL, control = list(),
-                                      return_details = FALSE) {
+                                      return_details = FALSE, mass_balance = TRUE) {
   needed <- c("p_A1_given_X", "p_C0_given_X", "p_C1_given_X",
     "mu_Y0_given_XC0", "mu_Y1_given_XC0", "Y", "A", "C", "X1", "X2")
   if (!all(needed %in% names(data)))
@@ -1289,9 +1301,9 @@ l2_oracle_sharp_reference <- function(data, delta, delta_R, delta_A,
     r <- l2_reference_quantities(data$Y, data$A, data$C, a, nuisance)
     b <- delta[a + 1L] * r$pi
     lo <- l2_dual_arm(r, B, b, delta_R[a + 1L], delta_A[a + 1L],
-      delta_M[a + 1L], model, -1, control)
+      delta_M[a + 1L], model, -1, control, mass_balance = mass_balance)
     hi <- l2_dual_arm(r, B, b, delta_R[a + 1L], delta_A[a + 1L],
-      delta_M[a + 1L], model, 1, control)
+      delta_M[a + 1L], model, 1, control, mass_balance = mass_balance)
     arm[[a + 1L]] <- c(lower = -lo$value, upper = hi$value)
   }
   ate <- c(lower = arm[[2L]][["lower"]] - arm[[1L]][["upper"]],
