@@ -303,3 +303,52 @@ test_that("pointwise quantiles avoid rounding a small tail probability to zero",
   tip <- l2_tipping_band(f, B = 99, conf_level = 1 - .Machine$double.eps)
   expect_true(all(is.finite(tip$gaps$pointwise_low)))
 })
+
+test_that("tipping omits whole pairs before computing critical values", {
+  f <- make_paper_band_fixture()$surface
+  f$grid <- data.frame(delta_M = c(0, 0, .1, 0), delta_K = c(0, .01, .01, 1))
+  f$fits <- f$fits[c(1,1,1,2)]
+  f$fits[[2]]$scores$eif_upper <- rep(c(-1e200, 1e200), 20)
+  f$fits[[3]]$ate$estimate[1] <- Inf
+  f$fits[[3]]$scores$eif_lower <- rep(c(1,1,-1,-1), 10)
+  good <- f
+  good$fits <- f$fits[c(1,4)]
+  good$grid <- f$grid[c(1,4), ]
+  expect_error(l2_tipping_band(f, B = 49), "finite endpoint")
+  for (cont in c(TRUE,FALSE)) {
+    expected <- l2_tipping_band(good, continuous = cont, B = 49)
+    expect_warning(z <- l2_tipping_band(f, continuous = cont, B = 49,
+      nonfinite = "omit"), "Omitted 2.*invalidate nominal coverage")
+    expect_equal(z$omitted$grid_id, c(2,3))
+    expect_equal(z$omitted$endpoint, c("upper","lower"))
+    expect_equal(z$frontier, expected$frontier)
+    expect_equal(z$suprema, expected$suprema)
+    expect_equal(z$gaps$pointwise_low, expected$gaps$pointwise_low)
+    expect_equal(unique(z$gaps$grid_id), c(1,4))
+    expect_equal(z$compatibility$grid_id, c(1,4))
+    expect_equal(ncol(z$scores),4)
+  }
+  expect_warning(one <- l2_tipping_band(f, endpoint = "lower", B = 49,
+    nonfinite = "omit"), "Omitted 1")
+  expect_equal(one$omitted$grid_id,3)
+  expect_equal(one$gaps$grid_id,c(1,2,4))
+  f$fits <- rep(f$fits[2],4)
+  expect_error(l2_tipping_band(f, nonfinite = "omit"), "No grid points remain")
+  expect_silent(clean <- l2_tipping_band(good, nonfinite = "omit", B = 49))
+  expect_equal(nrow(clean$omitted),0)
+})
+
+test_that("sharp small-radius optimization respects changes in outcome units", {
+  d <- simulate_l2_data(600, seed = 218)[,c("Y","A","C","X1","X2")]
+  run <- function(unit) {
+    d$Y <- d$Y * unit
+    fit <- suppressWarnings(l2_sharp_crossfit(d, "Y","A","C",c("X1","X2"),
+       folds=3, seed=19, model="net", delta_M=.1, delta_K=.01,
+       nuisance_method="glm", clip=.01))
+    a <- fit$ate[fit$ate$estimator=="dr", ]
+    c(a$estimate,a$se)/unit
+  }
+  ref <- run(1)
+  expect_true(all(is.finite(ref)))
+  expect_equal(run(10000),ref,tolerance=1e-5)
+})

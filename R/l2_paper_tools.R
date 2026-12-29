@@ -124,6 +124,12 @@ l2_continuous_tipping <- function(out) {
 #' and simultaneous limits remain available when their inputs are finite.
 #' Use continuous = FALSE for grid crossings only. Explicit interpolate = TRUE
 #' retains the legacy descriptive option when continuous is omitted.
+#' @param nonfinite Default "error" retains strict continuous validation.
+#' "omit" removes a radius pair if any selected endpoint has a nonfinite
+#' contrast or standard error, before computing critical values. Both endpoints
+#' must be usable when endpoint = "both". Rows with no retained pairs disappear.
+#' Continuous inference spans only the retained missingness range. Data-dependent
+#' omission can invalidate the nominal coverage guarantee.
 #' @param baseline Optional baseline ATE estimate overriding the stored AIPW estimate.
 #' @param endpoint One of "auto", "both", "lower" or "upper".
 #' @param continuous Use continuous tipping limits on both axes (default).
@@ -132,10 +138,12 @@ l2_continuous_tipping <- function(out) {
 #'   `radius_x`, `radius_y`, and `interpolate`.
 #' @return A calibration-band object with `target_type = "fixed"`. The
 #'   `compatibility` table contains estimated, inner, and outer grid sets.
+#'   With omission enabled, `omitted` lists offending endpoint rows by original grid ID.
 #' @export
 l2_tipping_band <- function(surface, threshold = 0, ..., continuous = TRUE,
                             endpoint = c("auto", "both", "lower", "upper"),
-                            baseline = NULL) {
+                            baseline = NULL, nonfinite = c("error", "omit")) {
+  nonfinite <- match.arg(nonfinite)
   if (length(threshold) != 1L || !is.finite(threshold))
     stop("threshold must be one finite number")
   if (is.null(surface$fits) || !length(surface$fits))
@@ -147,7 +155,8 @@ l2_tipping_band <- function(surface, threshold = 0, ..., continuous = TRUE,
   benchmark <- structure(list(results = data.frame(benchmark_id = 1L,
     label = "fixed target", estimator = "aipw", full_estimate = threshold,
     reduced_estimate = threshold), full_scores = list(aipw = numeric(n)),
-    target_scores = list(`1_aipw` = numeric(n)), fixed_target = TRUE),
+    target_scores = list(`1_aipw` = numeric(n)), fixed_target = TRUE,
+    nonfinite = nonfinite),
     class = "jointbounds_l2_benchmarks")
   dots <- list(...)
   if (missing(continuous) && isTRUE(dots$interpolate)) continuous <- FALSE
@@ -177,7 +186,7 @@ l2_tipping_band <- function(surface, threshold = 0, ..., continuous = TRUE,
   if (any(names(dots) %in% c("calibration", "alpha", "active_endpoint",
                              "benchmark_estimator", "benchmarks")))
     stop("Tipping bands use a fixed target. Select direction with endpoint")
-  # Invert the same simultaneous band as the supplied surface by default.
+  # Use the surface draw settings for the selected endpoints.
   for (nm in c("B", "conf_level", "multiplier", "seed"))
     if (!nm %in% names(dots) && !is.null(surface[[nm]]))
       dots[[nm]] <- surface[[nm]]
@@ -223,6 +232,16 @@ l2_tipping_band <- function(surface, threshold = 0, ..., continuous = TRUE,
     out$frontier <- out$continuous_frontier
     out$inference_note <- paste("Use l2_tipping_at() for simultaneous limits between missingness radii.",
       "The chord estimate is descriptive. NA upper limits are unbounded.")
+  }
+  out$nonfinite <- nonfinite
+  if (NROW(out$omitted)) {
+    ids <- unique(out$omitted$grid_id)
+    msg <- paste0("Omitted ", length(ids), " grid point(s) with nonfinite contrasts or standard errors ",
+                  "(grid_id: ", paste(utils::head(ids, 10L), collapse = ", "),
+                  if (length(ids) > 10L) ", ..." else "",
+                  "). See $omitted. Data-dependent omission can invalidate nominal coverage.")
+    warning(msg, call. = FALSE)
+    out$inference_note <- paste(out$inference_note, msg)
   }
   out$baseline <- baseline
   out$endpoint <- endpoint

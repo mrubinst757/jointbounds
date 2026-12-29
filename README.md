@@ -441,6 +441,19 @@ means no finite certificate. Estimates are descriptive. Use `continuous = FALSE`
 to target grid crossings. The separate `interpolate = TRUE` option requests
 legacy descriptive crossings. Estimated-target calibration remains grid-based.
 
+To inspect a partially usable surface, run
+`tip <- l2_tipping_band(surface, nonfinite = "omit")` and inspect
+`tip$omitted` for original grid IDs, radii, endpoints, contrasts and SEs.
+Each failed pair is removed before computing the tipping critical value.
+Continuous limits use adjacent retained knots, without extrapolating beyond
+the retained missingness range. Omitting points based on the data can
+invalidate nominal coverage. Prefer refitting after diagnosing unstable
+points. Large but finite estimates are not removed.
+
+The sharp solver now scales its default optimization steps to the RMS of
+the observed arm outcomes and initializes active multipliers inversely
+with their radii. Refit existing sharp surfaces to benefit from this change.
+
 ## CS sample splitting
 
 `l2_cs_crossfit()` now uses rotating three-stage splitting by default: fit

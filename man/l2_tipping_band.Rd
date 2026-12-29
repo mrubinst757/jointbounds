@@ -10,7 +10,8 @@ l2_tipping_band(
   ...,
   continuous = TRUE,
   endpoint = c("auto", "both", "lower", "upper"),
-  baseline = NULL
+  baseline = NULL,
+  nonfinite = c("error", "omit")
 )
 }
 \arguments{
@@ -41,10 +42,18 @@ retains the legacy descriptive option when continuous is omitted.}
 \item{endpoint}{One of "auto", "both", "lower" or "upper".}
 
 \item{baseline}{Optional baseline ATE estimate overriding the stored AIPW estimate.}
+
+\item{nonfinite}{Default "error" retains strict continuous validation.
+"omit" removes a radius pair if any selected endpoint has a nonfinite
+contrast or standard error, before computing critical values. Both endpoints
+must be usable when endpoint = "both". Rows with no retained pairs disappear.
+Continuous inference spans only the retained missingness range. Data-dependent
+omission can invalidate the nominal coverage guarantee.}
 }
 \value{
 A calibration-band object with `target_type = "fixed"`. The
   `compatibility` table contains estimated, inner, and outer grid sets.
+With omission enabled, `omitted` lists offending endpoint rows by original grid ID.
 }
 \description{
 The default compares the baseline AIPW estimate to the fixed target.

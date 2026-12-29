@@ -789,6 +789,15 @@ l2_dual_arm <- function(r, B, b, delta_R, delta_A, delta_M,
   p <- ncol(BB)
   eps <- 1e-8
   radR <- if (model == "separated") delta_R else delta_M
+  # The value and all multipliers scale linearly with outcome units.
+  # Optimize in RMS units while keeping the objective, returned parameters
+  # and Hessian in their original coordinates. Start budget multipliers
+  # on the inverse-radius scale of the unconstrained quadratic solution.
+  peak <- max(abs(y))
+  unit <- if (peak > 0) peak * sqrt(mean((y / peak)^2)) else 1
+  start_lambda <- function(radius) log(unit) - log(2) - log(radius)
+  controls <- function(k) utils::modifyList(list(maxit = 1000, reltol = 1e-9,
+    fnscale = unit, parscale = c(rep(1, k), rep(unit, k * p))), control)
   diagnostic_control <- l2_diagnostic_control(diagnostic_control,
                                                compute_hessian = FALSE)
   finish <- function(ans, hessian = NULL, hessian_expected = FALSE)
@@ -826,8 +835,8 @@ l2_dual_arm <- function(r, B, b, delta_R, delta_A, delta_M,
       list(value = val, L = L, divA = sum(ww * divA),
         normL = normL, lamA = lamA, primal = primal)
     }
-    initA <- c(log(max(delta_A, .1)), rep(0, p))
-    ctlA <- utils::modifyList(list(maxit = 1000, reltol = 1e-9), control)
+    initA <- c(start_lambda(delta_A), rep(0, p))
+    ctlA <- controls(1L)
     fitA <- stats::optim(initA, objectiveA, method = "BFGS", control = ctlA)
     detA <- objectiveA(fitA$par, details = TRUE)
     hessA <- l2_hessian_diagnostics(fitA$par, objectiveA,
@@ -871,8 +880,8 @@ l2_dual_arm <- function(r, B, b, delta_R, delta_A, delta_M,
        list(value = val, M = M, divR = sum(ww * divR),
             normM = normM, lamR = lamR, primal = primal)
     }
-    init0 <- c(log(max(delta_R, delta_M, .1)), rep(0, p))
-    ctl0 <- utils::modifyList(list(maxit = 1000, reltol = 1e-9), control)
+    init0 <- c(start_lambda(radR), rep(0, p))
+    ctl0 <- controls(1L)
     fit0 <- stats::optim(init0, objective0, method = "BFGS", control = ctl0)
     det0 <- objective0(fit0$par, details = TRUE)
     hess0 <- l2_hessian_diagnostics(fit0$par, objective0,
@@ -926,8 +935,8 @@ l2_dual_arm <- function(r, B, b, delta_R, delta_A, delta_M,
          divA = sum(ww * divA), normM = normM,
          normL = normL, lamR = lamR, lamA = lamA, primal = primal)
   }
-  init <- c(log(max(delta_R, delta_M, 0.1)), log(max(delta_A, 0.1)), rep(0, 2 * p))
-  ctl <- utils::modifyList(list(maxit = 1000, reltol = 1e-9), control)
+  init <- c(start_lambda(radR), start_lambda(delta_A), rep(0, 2 * p))
+  ctl <- controls(2L)
   fit <- stats::optim(init, objective, method = "BFGS", control = ctl)
   det <- objective(fit$par, details = TRUE)
   hess <- l2_hessian_diagnostics(fit$par, objective, diagnostic_control)

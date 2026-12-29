@@ -406,6 +406,22 @@ l2_calibration_band <- function(surface, benchmarks,
   }
   gaps <- do.call(rbind, gap_rows)
   gaps <- cbind(gaps, grid[gaps$grid_id, , drop = FALSE])
+  # A fixed-target frontier needs every selected inequality at a retained
+  # pair. Filter before multiplier maxima and row-wise multiplicity counts.
+  omitted <- NULL
+  if (isTRUE(benchmarks$fixed_target) && identical(benchmarks$nonfinite, "omit")) {
+    bad <- !is.finite(gaps$gap) | !is.finite(gaps$se)
+    omitted <- gaps[bad, c("grid_id", radius_x, radius_y, "endpoint", "gap", "se"),
+                    drop = FALSE]
+    if (any(bad)) {
+      keep <- !gaps$grid_id %in% omitted$grid_id
+      if (!any(keep))
+        stop("No grid points remain after omitting nonfinite contrasts or standard errors. Check the endpoint fits.",
+             call. = FALSE)
+      gaps <- gaps[keep, , drop = FALSE]
+      gap_scores <- gap_scores[keep]
+    }
+  }
   score_matrix <- do.call(cbind, gap_scores)
   sigma <- apply(score_matrix, 2L, stats::sd)
   regular <- is.finite(sigma) & sigma > 0
@@ -498,6 +514,7 @@ l2_calibration_band <- function(surface, benchmarks,
       "Interpolated crossings are descriptive; finite-grid coverage does not establish between-grid coverage." else
       "Grid-based inversion. NA crossings are beyond the evaluated grid; no extrapolation is made.",
     call = match.call())
+  if (!is.null(omitted)) out$omitted <- omitted
   class(out) <- "jointbounds_l2_calibration_band"
   out
 }
