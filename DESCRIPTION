@@ -1,6 +1,6 @@
 Package: jointbounds
 Title: Bounds on Causal Effects with Mixed Informative and Non-Informative Missingness
-Version: 0.4.24
+Version: 0.4.25
 Authors@R: c(
     person("Max", "Rubinstein", email = "mrubinstein@rand.org", role = c("aut", "cre")),
     person("Denis", "Agniel", email = "dagniel@rand.org", role = "aut")
@@ -43,6 +43,7 @@ Suggests:
   lpSolve,
   CVXR,
   ECOSolveR,
+  Matrix,
   knitr,
   rmarkdown
 VignetteBuilder: knitr

@@ -409,8 +409,18 @@ l2_calibration_band <- function(surface, benchmarks,
   # A fixed-target frontier needs every selected inequality at a retained
   # pair. Filter before multiplier maxima and row-wise multiplicity counts.
   omitted <- NULL
-  if (isTRUE(benchmarks$fixed_target) && identical(benchmarks$nonfinite, "omit")) {
-    bad <- !is.finite(gaps$gap) | !is.finite(gaps$se)
+  # Previously failed fits have no scores for any benchmark. Keep
+  # original IDs and exclude these rows before any multiplier draws.
+  failed <- surface$failures$grid_id
+  if (length(failed) && isTRUE(benchmarks$fixed_target) &&
+      !identical(benchmarks$nonfinite,"omit"))
+    stop("Surface has failed grid points. See $failures and use nonfinite='omit' to exclude them.")
+  if (length(failed) || (isTRUE(benchmarks$fixed_target) && identical(benchmarks$nonfinite, "omit"))) {
+    bad <- gaps$grid_id %in% failed
+    if (isTRUE(benchmarks$fixed_target))
+      bad <- bad | !is.finite(gaps$gap) | !is.finite(gaps$se)
+    else if (length(failed))
+      warning("Calibration excludes failed grid points. See surface$failures. Coverage after data-dependent omissions is not guaranteed.",call.=FALSE)
     omitted <- gaps[bad, c("grid_id", radius_x, radius_y, "endpoint", "gap", "se"),
                     drop = FALSE]
     if (any(bad)) {

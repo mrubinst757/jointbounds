@@ -157,7 +157,9 @@ l2_multiplier_band <- function(fits, estimator = NULL, B = 1000L,
 #'   grid point; `l2_grid_flags()` returns the points with optimizer or learner
 #'   flags, `l2_sharp_summary()` ranks every issue found, and
 #'   `l2_inspect_grid_point()` refits one of them and reports what
-#'   went wrong. A failure at any grid point stops the run and names the point.
+#'   went wrong.
+#' @param on_error Continue after failed fits (default), keeping NA rows and
+#'   recording errors in failures, or use "stop" to stop on the first error.
 #' @param reduced_margin Optional slack threshold in squared-radius units.
 #'   With outcome_support, estimates sharp net bands using cell proportions
 #'   and reduced primal programs. Requires ECOSolveR, a stable saddle point
@@ -173,7 +175,9 @@ l2_sensitivity_band <- function(data, Y, A, C, X, grid,
                                 conf_level = .95,
                                 multiplier = c("rademacher", "normal"),
                                 seed = 1L, keep_fits = FALSE, nuisance_fit = NULL, ...,
-                                reduced_margin = NULL, outcome_support = NULL) {
+                                reduced_margin = NULL, outcome_support = NULL,
+                                on_error = c("continue","stop")) {
+  on_error <- match.arg(on_error)
   model <- match.arg(model); bound_method <- match.arg(bound_method)
   multiplier <- match.arg(multiplier)
   if (!is.data.frame(grid) || !nrow(grid))
@@ -185,7 +189,7 @@ l2_sensitivity_band <- function(data, Y, A, C, X, grid,
         any(!names(dots) %in% "basis") || (length(dots) && is.null(names(dots))))
       stop("Reduced bands require sharp net estimates, estimator='eif', and only basis in ...")
     return(l2_cell_band(data,Y,A,C,X,grid,outcome_support,reduced_margin,dots$basis,
-                        B,conf_level,multiplier,seed,keep_fits))
+                        B,conf_level,multiplier,seed,keep_fits,on_error))
   }
   if ("saturation_tol" %in% names(dots))
     stop("saturation_tol is only available in l2_sensitivity_grid(). ",
@@ -195,21 +199,26 @@ l2_sensitivity_band <- function(data, Y, A, C, X, grid,
     stop("All arguments supplied through ... must be named")
   fits <- vector("list", nrow(grid))
   names(fits) <- paste0("grid_", seq_len(nrow(grid)))
-  for (i in seq_len(nrow(grid))) {
-    row <- grid[i, , drop = FALSE]
-    args <- l2_grid_point_args(row, data, Y, A, C, X, delta, model, seed,
-                               conf_level, nuisance_fit, dots)
-    fits[[i]] <- tryCatch(
-      if (bound_method == "cs") do.call(l2_cs_crossfit, args) else
-        do.call(l2_sharp_crossfit, args),
-      error = function(e) stop(sprintf(
-        "Grid point %d (%s) failed: %s\nRefit just this point with l2_inspect_grid_point(..., grid = grid, grid_id = %d, bound_method = \"%s\") for a report of the failing regression and optimizer.",
-        i, l2_grid_label(row), conditionMessage(e), i, bound_method),
-        call. = FALSE))
-  }
   if (is.null(estimator)) estimator <- if (bound_method == "cs") "eif" else "dr"
-  out <- l2_multiplier_band(fits, estimator = estimator, B = B,
-    conf_level = conf_level, multiplier = multiplier, seed = seed)
+  for (i in seq_len(nrow(grid))) {
+    fits[[i]] <- tryCatch({
+      row <- grid[i, , drop = FALSE]
+      args <- l2_grid_point_args(row, data, Y, A, C, X, delta, model, seed,
+                                conf_level, nuisance_fit, dots)
+      fit <- if (bound_method == "cs") do.call(l2_cs_crossfit, args) else
+        do.call(l2_sharp_crossfit, args)
+      for (ep in c("lower","upper")) {
+        v <- fit$scores[[paste(estimator,ep,sep="_")]]
+        value <- fit$ate$estimate[fit$ate$estimator==estimator & fit$ate$endpoint==ep]
+        if (length(value)!=1L || !is.finite(value) || length(v)!=nrow(data) ||
+            any(!is.finite(v))) stop("Missing or nonfinite ",estimator," ",ep," estimate or scores")
+      }
+      fit
+    },error=function(e) l2_grid_failure(e,i,grid,bound_method,on_error))
+  }
+  combined <- l2_grid_combine(fits,grid,estimator,B,conf_level,multiplier,seed)
+  out <- combined$out
+  fits <- combined$fits
   checks <- lapply(seq_along(fits),function(i) {
     z <- fits[[i]]$predictor_diagnostics
     if (is.null(z) || !nrow(z)) return(NULL)
@@ -236,7 +245,11 @@ l2_sensitivity_band <- function(data, Y, A, C, X, grid,
       length(bad_points), nrow(grid),
       paste(utils::head(bad_points, 20L), collapse = ", "),
       if (length(bad_points) > 20L) ", ..." else ""), call. = FALSE)
-  out$baseline <- fits[[1L]]$baseline
+  failed <- out$failures$grid_id
+  if (length(failed)) {
+    out$grid_diagnostics$n_flagged[failed] <- 1L
+    out$grid_diagnostics$flagged_codes[failed] <- "fit_failed"
+  }
   out$grid <- grid
   out$results <- cbind(grid[out$results$grid_id, , drop = FALSE], out$results)
   out$outward <- cbind(grid[out$outward$grid_id, , drop = FALSE], out$outward)
@@ -247,4 +260,54 @@ l2_sensitivity_band <- function(data, Y, A, C, X, grid,
   if (isTRUE(keep_fits)) out$fits <- fits
   class(out) <- c("jointbounds_l2_sensitivity_band", class(out))
   out
+}
+
+# Preserve the original grid IDs even when the multiplier process can
+# only be computed on a subset. Failed fits never supply bootstrap draws.
+l2_grid_failure <- function(e, i, grid, method, on_error) {
+  msg <- sprintf(paste0("Grid point %d (%s) failed: %s. ",
+    "Refit using l2_inspect_grid_point(..., grid_id = %d, bound_method = '%s')."),
+    i,l2_grid_label(grid[i,,drop=FALSE]),conditionMessage(e),i,method)
+  if (on_error=="stop") stop(msg,call.=FALSE)
+  list(fit_error=msg)
+}
+
+l2_grid_combine <- function(fits, grid, estimator, B, conf_level, multiplier, seed) {
+  bad <- which(vapply(fits,function(f) !is.null(f$fit_error),logical(1)))
+  good <- setdiff(seq_along(fits),bad)
+  if (!length(good)) stop(fits[[1]]$fit_error," No grid point succeeded.",call.=FALSE)
+  out <- l2_multiplier_band(fits[good],estimator,B,conf_level,multiplier,seed)
+  out$failures <- data.frame(grid_id=bad,grid[bad,,drop=FALSE],
+    error=vapply(fits[bad],"[[",character(1),"fit_error"),row.names=NULL)
+  out$baseline <- fits[[good[1L]]]$baseline
+  if (length(bad)) {
+    warning(length(bad)," grid point(s) failed (grid_id ",
+      paste(utils::head(bad,20L),collapse=", "),"). See $failures. Bands use successful points only. ",
+      "Data-dependent omissions need not preserve nominal coverage.",call.=FALSE)
+    for (k in c("results","outward","inward")) {
+      z <- out[[k]]
+      index <- if (k=="results") rep(seq_along(fits),each=2L) else seq_along(fits)
+      if (k=="results") {
+        z <- out[[k]][2L*match(index,good)-rep(1:0,length(fits)),,drop=FALSE]
+        z$endpoint <- rep(c("lower","upper"),length(fits))
+      } else z <- z[match(index,good), ,drop=FALSE]
+      z$grid_id <- index
+      z$label <- names(fits)[index]
+      z$estimator <- estimator
+      rownames(z) <- NULL
+      out[[k]] <- z
+    }
+    scores <- matrix(NA_real_,out$n,2L*length(fits))
+    scores[,as.vector(rbind(2L*good-1L,2L*good))] <- out$scores
+    colnames(scores) <- paste(out$results$label,out$results$endpoint,sep="_")
+    out$scores <- scores
+    template <- fits[[good[1L]]]
+    for (i in bad) {
+      a <- template$ate
+      a[vapply(a,is.numeric,logical(1))] <- NA_real_
+      fits[[i]]$ate <- a
+      fits[[i]]$scores <- lapply(template$scores,function(x) rep(NA_real_,length(x)))
+    }
+  }
+  list(out=out,fits=fits)
 }

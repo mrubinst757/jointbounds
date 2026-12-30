@@ -21,15 +21,27 @@ l2_sensitivity_band(
   seed = 1L,
   keep_fits = FALSE,
   nuisance_fit = NULL, ...,
-  reduced_margin = NULL, outcome_support = NULL
+  reduced_margin = NULL, outcome_support = NULL,
+  on_error = c("continue", "stop")
 )
 }
+\details{With \code{bound_method = "sharp"}, pass
+\code{solver = "primal_dual"} through the dots for the general net solver
+in \code{\link{l2_sharp_crossfit}}. This uses the usual folds and accepts
+continuous outcomes. Do not combine it with \code{reduced_margin} or
+\code{outcome_support}. The default remains \code{"positive"}.}
 \arguments{
+\item{on_error}{Default \code{"continue"} preserves failed rows with NA estimates
+and records their grid IDs and messages in \code{failures}. Only successful
+points enter the multiplier calculation. If no fit succeeds, the call fails.
+Use \code{"stop"} to stop at the first failure. With retained fits,
+\code{l2_tipping_band(..., nonfinite="omit")} can omit failed points.
+Data-dependent omissions may affect coverage.}
 \item{reduced_margin}{Optional margin above 1e-7 in squared-radius units.
 Supply with \code{outcome_support} for sharp net bands using empirical
 cell proportions and ECOSolveR. Only \code{basis} is accepted in \code{...}.
 A reduced optimizer must leave more than this much unused in every
-deleted budget. Ambiguous transitions stop the call. Inference requires
+deleted budget. Ambiguous transitions fail the affected grid point. Inference requires
 separated choices and a locally continuous saddle point. The returned
 \code{reduction} table records slack, deleted budgets, prices and the first
 accepted grid row for each reused fit. Uses estimator \code{"eif"}.}
@@ -106,12 +118,12 @@ not expose this combined table.
 \section{Finding problem grid points}{
 \code{learner_diagnostics} has one row per nuisance or second-stage regression
 and grid point: failed library members, whether the SuperLearner ensemble gave
-zero weight to every learner (so the predictions are identically zero), and the
+zero weight to every learner, the selected replacement if available, and the
 size of the regression response. \code{dual_diagnostics} keeps the sharp-dual
 optimizer table of every fit. \code{grid_diagnostics} summarises each grid
 point. \code{l2_grid_flags()} returns the points with optimizer or learner flags,
 \code{l2_sharp_summary()} ranks every issue found, and
 \code{l2_inspect_grid_point()} refits one of them and reports the failing
 regression, the optimizer flags and the warnings. An error at any grid point
-stops the run and names the point.
+is recorded in \code{failures} by default.
 }

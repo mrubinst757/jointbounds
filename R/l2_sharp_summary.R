@@ -162,7 +162,8 @@ l2_issue_catalog <- function() {
     hessian_unavailable = "caution", negative_local_curvature = "caution",
     weak_local_curvature = "caution", ill_conditioned_hessian = "caution",
     missingness_boundary_saturation = "caution",
-    confounding_boundary_saturation = "caution")
+    confounding_boundary_saturation = "caution", heldout_dual_violation = "serious",
+    allocation_sensitive = "serious", budget_transition = "serious")
   dual <- data.frame(code = h$code, severity = unname(sev[h$code]),
     category = "optimizer", meaning = h$meaning, advice = h$hint,
     stringsAsFactors = FALSE)
@@ -174,6 +175,9 @@ l2_issue_catalog <- function() {
     e("unstable_multiplier", "caution", "optimizer",
       "A dual multiplier varies by orders of magnitude across folds, so the dual solution is not stable across training samples.",
       "Compare with neighbouring grid points; a smaller basis or larger sample can stabilise it."),
+    e("best_cv_member", "caution", "learner",
+      "SuperLearner assigned all zero weights. The requested member with lowest validation error was used.",
+      "Check training response sparsity and predictions across folds."),
     e("zero_ensemble", "serious", "learner",
       "SuperLearner gave zero weight to every library member, so the regression predicts exactly 0 and the doubly robust correction is lost at this fold, arm and endpoint.",
       "Look at the response size in $learners; add a learner that can fit the scale (SL.mean) or fix the optimizer flag that inflates it."),
@@ -358,6 +362,7 @@ l2_chk_learners <- function(ld, th) {
     r <- ld[i, , drop = FALSE]; loc <- l2_parse_context(r$context)
     add <- function(code, detail) out[[length(out) + 1L]] <<- l2_issue(code,
       paste0(r$context, ": ", detail), gid[i], loc$arm, loc$endpoint, loc$fold)
+    if (r$status == "best_cv_member") add("best_cv_member", r$messages)
     if (r$status == "zero_ensemble")
       add("zero_ensemble", paste0("weights ", r$weights, "; max |response| ",
         format(signif(r$y_abs_max, 3))))

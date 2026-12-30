@@ -15,6 +15,17 @@ l2_quiet_superlearner <- function(..., context = "SuperLearner nuisance regressi
   if (any(vapply(list(fit$errorsInCVLibrary,fit$errorsInLibrary),
       function(z) length(z)>0L && all(z %in% TRUE), logical(1))))
     stop("All requested SuperLearner library members failed")
+  best <- l2_best_member(fit,nrow(args$newX))
+  if (!is.null(best)) {
+    fit$coef <- best$weights
+    fit$SL.predict <- best$prediction
+    fit$selected_learner <- best$name
+    fit$selected_cv_risk <- best$risk
+    warning(context,": ",best$msg,call.=FALSE)
+  } else if (length(fit$coef) && all(fit$coef==0) &&
+             !identical(getOption("jointbounds.zero_ensemble","best"),"warn")) {
+    stop(context,": all ensemble weights were zero and no substitute was selected")
+  }
   fit
 }
 

@@ -147,7 +147,7 @@ l2_cell_select <- function(d, a, sigma, b, margin, cache, id) {
 }
 
 l2_cell_band <- function(data,Y,A,C,X,grid,support,margin,basis,B,
-                         conf_level,multiplier,seed,keep_fits) {
+                         conf_level,multiplier,seed,keep_fits,on_error) {
   if (!requireNamespace("ECOSolveR",quietly=TRUE)) stop("Install ECOSolveR for reduced inference")
   if (!is.numeric(margin) || length(margin)!=1 || !is.finite(margin) || margin<=1e-7)
     stop("reduced_margin must exceed solver tolerance (1e-7) in squared-radius units")
@@ -177,9 +177,11 @@ l2_cell_band <- function(data,Y,A,C,X,grid,support,margin,basis,B,
     list(ate=ate,scores=list(eif_lower=-lo1$score-hi0$score,
          eif_upper=hi1$score+lo0$score),baseline=diff(mu),
          reduction=rbind(lo1$diagnostics,hi0$diagnostics,hi1$diagnostics,lo0$diagnostics))
-  },error=function(e) stop("Grid point ",i,": ",conditionMessage(e),call.=FALSE)))
+  },error=function(e) l2_grid_failure(e,i,grid,"sharp",on_error)))
   names(fits) <- paste0("grid_",seq_along(fits))
-  out <- l2_multiplier_band(fits,"eif",B,conf_level,multiplier,seed)
+  combined <- l2_grid_combine(fits,grid,"eif",B,conf_level,multiplier,seed)
+  out <- combined$out
+  fits <- combined$fits
   out$grid <- grid
   out$baseline <- diff(mu)
   out$reduction <- do.call(rbind,lapply(fits,"[[","reduction"))

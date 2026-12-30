@@ -7,11 +7,17 @@ l2_bounds (data, Y, A, C, X, delta = c(1, 1), delta_R = c(0, 0), delta_A = c(0, 
     model = c("net", "separated"), method = c("both", "cs", "sharp"), folds = 5L, nuisance_method = c("SuperLearner",
         "glm"), sl_lib_prop = sl_libs, sl_lib_miss = sl_libs, sl_lib_outcome = sl_libs, basis = NULL,
     seed = 1L, control = list(), diagnostic_control = list(), keep_nuisance = FALSE, return_true_bounds = FALSE,
-    delta_K = NULL, sl_libs = "SL.glm", propensity_clip = clip, response_clip = clip, clip = 1e-04, cs_center = FALSE, mass_balance = TRUE)
+    delta_K = NULL, sl_libs = "SL.glm", propensity_clip = clip, response_clip = clip, clip = 1e-04, cs_center = FALSE, mass_balance = TRUE,
+    solver = c("positive", "primal_dual"))
 
 \method{print}{jointbounds_l2}(x, ...)
 }
 \arguments{
+  \item{solver}{The default \code{"positive"} uses the restricted dual.
+  For sharp bounds in the net model, \code{"primal_dual"} solves the
+  empirical primal and dual with ECOSolveR and Matrix. It permits zero
+  budget prices. Only \code{control$maxit} applies. Incompatible with
+  \code{saturation_tol}.}
   \item{mass_balance}{For sieve fits, enforce the additional balance equation
   \eqn{E[(1-e_a)(L-M)]=0} and normalize respondent weights within each
   arm. The equation is omitted when implied by existing constraints.

@@ -708,3 +708,61 @@ is the first accepted row. Inference assumes separated decisions and a
 locally continuous primal and dual solution for the selected problems.
 Numerical checks alone cannot establish these assumptions. This differs
 from `saturation_tol`, which bounds numerical error for plug-in values only.
+
+### Optional primal-dual solver
+
+The default `solver = "positive"` retains the restricted sharp dual.
+To allow the fitted budget prices to be zero, install ECOSolveR and Matrix
+and opt in on the net model. For example, with C = 1 indicating a missing
+outcome and X holding column names, use
+
+```r
+surface <- l2_sensitivity_band(
+  df, "Y", "A", "C", X,
+  grid = expand.grid(delta_M = c(0, .05, .1), delta_K = c(0, .1, .2)),
+  bound_method = "sharp", solver = "primal_dual",
+  nuisance_method = "glm", folds = 3, keep_fits = TRUE
+)
+surface$results
+surface$dual_diagnostics
+tip <- l2_tipping_band(surface)
+```
+
+The option also works directly in `l2_sharp_crossfit()`, `l2_bounds()`
+and `l2_sensitivity_grid()`. Choose a method that includes sharp bounds.
+It supports continuous covariates and outcomes without specifying their
+support. This solver fits the original empirical budget and balance
+constraints in a sparse second-order cone program. Zero radii impose
+exact equalities. A slack budget receives zero price to numerical tolerance.
+Inspect `complementarity_M` and `complementarity_K` for the absolute price
+times the unused squared budget. Solver tolerances are numerical checks,
+not a statistical test for a change of regime.
+
+On new observations the estimator uses the fitted stationarity equations.
+Where a zero price leaves a tilt undetermined, it projects training excess
+above the floor onto the balance basis by weighted least squares on the
+tied rows. It truncates negative fitted excesses to zero and uses the floor
+away from ties. These predictions are additional nuisance fits and need
+the regularity and rate conditions of the primal-dual theorem.
+A converged optimization does not establish differentiability. Review
+warnings for possible dependence on the chosen allocation, changes of
+regime, and held-out violations of dual feasibility before using intervals.
+This mode is separate from the discrete cell estimator and the plug-in
+plateau option.
+
+### Learner and grid failures
+
+If all SuperLearner weights are zero, the default uses the requested
+member with the lowest finite cross-validation error among surviving
+learners with finite predictions. The first minimum wins ties. Inspect
+`selected_learner`, `selected_cv_risk`, and `y_nonzero` in
+`surface$learner_diagnostics`. Use `options(jointbounds.zero_ensemble = "error")`
+to require a hard failure at the regression.
+
+`l2_sensitivity_band()` continues past isolated failures and records original
+grid IDs and reasons in `surface$failures`. Failed rows have NA estimates
+and are excluded from multiplier maxima. Use `on_error = "stop"` to stop
+immediately. With `keep_fits = TRUE`, call
+`l2_tipping_band(surface, nonfinite = "omit")` to omit failures.
+Calibration bands exclude them with a warning. Data-dependent omissions
+may affect coverage. If every fit fails, the call stops.

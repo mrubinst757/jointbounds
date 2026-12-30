@@ -7,7 +7,8 @@ l2_sensitivity_grid (data, Y, A, C, X, grid, delta = c(1, 1), model = c("net", "
     "cs", "sharp"), folds = 5L, nuisance_method = c("SuperLearner", "glm"), sl_lib_prop = sl_libs,
     sl_lib_miss = sl_libs, sl_lib_outcome = sl_libs, basis = NULL, seed = 1L, control = list(),
     diagnostic_control = list(), sl_libs = "SL.glm", propensity_clip = clip, response_clip = clip,
-    clip = 1e-04, cs_center = FALSE, mass_balance = TRUE, saturation_tol = NULL)
+    clip = 1e-04, cs_center = FALSE, mass_balance = TRUE, saturation_tol = NULL,
+    solver = c("positive", "primal_dual"))
 
 \method{print}{jointbounds_l2_grid}(x, ...)
 
@@ -16,6 +17,11 @@ l2_tipping_frontier(x, threshold = 0, endpoint = c("both", "lower", "upper"), pl
 \method{plot}{jointbounds_l2_frontier}(x, ...)
 }
 \arguments{
+  \item{solver}{The default \code{"positive"} uses the restricted dual.
+  For sharp bounds in the net model, \code{"primal_dual"} solves the
+  empirical primal and dual with ECOSolveR and Matrix. It permits zero
+  budget prices. Only \code{control$maxit} applies. Incompatible with
+  \code{saturation_tol}.}
   \item{saturation_tol}{Optional nonnegative absolute tolerance per ATE
   endpoint in outcome units. \code{NULL} disables reuse (default).
   Use zero for exact plateaus only. Requires the net model, mass balance,

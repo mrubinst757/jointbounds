@@ -9,9 +9,15 @@ l2_sharp_crossfit (data, Y, A, C, X, delta = c(1, 1), delta_R = c(0.2, 0.2), del
     nuisance_source = c("estimated", "oracle_error"), nuisance_error_rate = 0.25, nuisance_error_scale = 1,
     nuisance_error_sign = c(e = 1, rho = -1, regression = 1), delta_K = NULL, propensity_clip = clip,
     sl_libs = "SL.glm", response_clip = clip, clip = 1e-04, nuisance_fit = NULL, learner_fallback = c("error", "glm"),
-    sl_lib_second_stage = NULL, second_stage_method = NULL, mass_balance = TRUE)
+    sl_lib_second_stage = NULL, second_stage_method = NULL, mass_balance = TRUE,
+    solver = c("positive", "primal_dual"))
 }
 \arguments{
+  \item{solver}{The default \code{"positive"} uses the restricted dual.
+  For sharp bounds in the net model, \code{"primal_dual"} solves the
+  empirical primal and dual with ECOSolveR and Matrix. It permits zero
+  budget prices. Only \code{control$maxit} applies. Incompatible with
+  \code{saturation_tol}.}
   \item{mass_balance}{For sieve fits, enforce the additional balance equation
   \eqn{E[(1-e_a)(L-M)]=0} and normalize respondent weights within each
   arm. The equation is omitted when implied by existing constraints.
@@ -91,6 +97,25 @@ fit <- l2_sharp_crossfit(d, "Y", "A", "C", c("X1", "X2"),
 fit$ate
 }
 
+\section{Primal-dual inference}{
+The general solver recovers held-out tilts by stationarity. On flat
+directions it uses a weighted least squares projection of the training
+excess over the pointwise floor on the balance basis among tied rows.
+The predicted excess is nonnegative and vanishes away from ties.
+Regular inference requires consistent fitted scores, the primal-dual
+product rates and a common derivative across relevant optimal solutions.
+Inspect the fold diagnostics including \code{complementarity_M} and
+\code{complementarity_K} (absolute shadow price times unused squared
+budget). Treat \code{allocation_sensitive}, \code{budget_transition}
+and \code{heldout_dual_violation} as warnings against relying on Wald
+or multiplier intervals without further checks.}
+\section{Sparse derivative regressions}{
+If SuperLearner gives every
+learner zero weight, the surviving requested member with the smallest
+internal cross-validation error is used with a warning and status
+\code{best_cv_member}. No additional learner is introduced.
+Set \code{options(jointbounds.zero_ensemble = "error")} to require
+a hard stop instead. See \code{y_nonzero} in the learner diagnostics.}
 \section{Predictor diagnostics}{
 The \code{predictor_diagnostics} table records training-set design checks,
 including context (fold, model and arm where applicable), training size,

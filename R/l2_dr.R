@@ -65,6 +65,8 @@
 #' @param mass_balance Enforce one additional sharp balance equation per arm,
 #'   E[(1-e)(L-M)] = 0, when independent of existing constraints. This preserves
 #'   the mass of the population outcome weights. FALSE fits the legacy sieve.
+#' @param solver Default "positive" uses the restricted dual. "primal_dual"
+#'   fits the general net sieve with ECOSolveR and Matrix, allowing zero prices.
 #' @export
 l2_sharp_crossfit <- function(data, Y, A, C, X,
                               delta = c(1, 1), delta_R = c(.2, .2),
@@ -85,7 +87,11 @@ l2_sharp_crossfit <- function(data, Y, A, C, X,
                                                       regression = 1),
                               delta_K = NULL, propensity_clip = clip, sl_libs = "SL.glm", response_clip = clip, clip = 1e-4, nuisance_fit = NULL, learner_fallback = c("error", "glm"),
                               sl_lib_second_stage = NULL,
-                              second_stage_method = NULL, mass_balance = TRUE) {
+                              second_stage_method = NULL, mass_balance = TRUE,
+                              solver = c("positive", "primal_dual")) {
+  solver <- match.arg(solver)
+  if (solver=="primal_dual" && match.arg(model,c("net","separated"))!="net")
+    stop("solver='primal_dual' requires model='net'")
   common_library_supplied <- !missing(sl_libs)
   outcome_library_supplied <- !missing(sl_lib_outcome)
   nuisance_method_supplied <- !missing(nuisance_method)
@@ -215,16 +221,18 @@ l2_sharp_crossfit <- function(data, Y, A, C, X,
         dual0 <- l2_dual_arm(r0, bp$train,
           delta[a + 1L] * r0$pi, delta_R[a + 1L], delta_A[a + 1L],
           delta_M[a + 1L], model, sigma, control,
-          diagnostic_control = diagnostic_control, mass_balance = mass_balance)
+          diagnostic_control = diagnostic_control, mass_balance = mass_balance, solver=solver)
       }
       dual_nuisance <- ns$train
       rtr <- l2_reference_quantities(data[[Y]][tr], data[[A]][tr],
                                     data[[C]][tr], a, dual_nuisance)
       btr <- delta[a + 1L] * rtr$pi
-      dual <- l2_dual_arm(rtr, bp$train, btr, delta_R[a + 1L],
+      dual <- tryCatch(l2_dual_arm(rtr, bp$train, btr, delta_R[a + 1L],
                           delta_A[a + 1L], delta_M[a + 1L], model,
                           sigma, control,
-                          diagnostic_control = diagnostic_control, mass_balance = mass_balance)
+                          diagnostic_control = diagnostic_control, mass_balance = mass_balance, solver=solver),
+        error=function(err) stop("Arm ",a,", ",endpoint,", fold ",v,": ",
+                                  conditionMessage(err),call.=FALSE))
       par <- dual$coefficients
       regression_eval <- l2_dual_evaluate(
         y = data[[Y]][reg], A = data[[A]][reg], C = data[[C]][reg], a = a,
@@ -238,6 +246,14 @@ l2_sharp_crossfit <- function(data, Y, A, C, X,
          par = par, sigma = sigma, boundary_tol = boundary_tol,
          model = model, delta_M = delta_M[a + 1L])
 
+      if (!is.null(dual$slack_fit)) {
+        if (test_eval$violation || regression_eval$violation)
+          dual$diagnostic_codes <- c(dual$diagnostic_codes,"heldout_dual_violation")
+        if (test_eval$sensitive || regression_eval$sensitive)
+          dual$diagnostic_codes <- c(dual$diagnostic_codes,"allocation_sensitive")
+        dual$diagnostic_ok <- !length(dual$diagnostic_codes)
+        if (!dual$diagnostic_ok) dual$diagnostic_message <- paste(dual$diagnostic_codes,collapse="; ")
+      }
       obs_reg <- data[[A]][reg] == a & data[[C]][reg] == 0
       if (nuisance_source == "oracle_error") {
         cm_err <- l2_oracle_dual_regressions(data[te, , drop = FALSE], a,
@@ -272,7 +288,10 @@ l2_sharp_crossfit <- function(data, Y, A, C, X,
       e <- ns$test[[paste0("e", a)]]
       rho <- ns$test[[paste0("rho", a)]]
       S <- as.numeric(data[[A]][te] == a & data[[C]][te] == 0)
-      Hobs <- test_eval$H; Hobs[!is.finite(Hobs)] <- 0
+      Hobs <- test_eval$H
+      if (any(!is.finite(Hobs[S==1])))
+        stop("Nonfinite respondent loss in arm ",a,", ",endpoint,", fold ",v)
+      Hobs[S==0] <- 0
       plugin <- S / (e * rho) * Hobs
       if (mass_balance && any(S > 0)) plugin <- plugin / mean(S / (e * rho))
       dr <- mH + S / (e * rho) * (Hobs - mH) +
@@ -299,7 +318,9 @@ l2_sharp_crossfit <- function(data, Y, A, C, X,
           model = model, delta_M = delta_M[a + 1L])
         e0 <- ns0$test[[paste0("e", a)]]
         rho0 <- ns0$test[[paste0("rho", a)]]
-        H0 <- ev0$H; H0[!is.finite(H0)] <- 0
+        H0 <- ev0$H
+        if (any(!is.finite(H0[S==1]))) stop("Nonfinite oracle respondent loss")
+        H0[S==0] <- 0
         score_true[te] <- cm0$mH + S / (e0 * rho0) * (H0 - cm0$mH) +
           cm0$d_e * (as.numeric(data[[A]][te] == a) - e0) +
           cm0$d_rho * as.numeric(data[[A]][te] == a) / e0 *
@@ -419,6 +440,7 @@ l2_sharp_crossfit <- function(data, Y, A, C, X,
   out$predictor_diagnostics <- l2_predictor_table(predictor_checks)
   out$learner_diagnostics <- l2_learner_table(predictor_checks)
   out$parameters$mass_balance <- mass_balance
+  out$parameters$solver <- solver
   out$parameters$learner_fallback <- learner_fallback
   out$parameters$second_stage_method <- requested_second_stage_method
   out$parameters$sl_lib_second_stage <- second_stage_library
@@ -526,6 +548,17 @@ l2_learner_predict <- function(y, xtrain, xnew, family, method, library,
         "SuperLearner reported failed library members; the ensemble uses surviving learners.")
       weights <- l2_ensemble_weights(fit)
       collapsed <- length(weights) > 0L && all(weights == 0)
+      policy <- getOption("jointbounds.zero_ensemble","best")
+      best <- l2_best_member(fit,nrow(xnew))
+      if (!is.null(best)) {
+        msg <- sprintf("%s %d of %d training responses nonzero, max |response| = %.5g.",
+          best$msg,sum(y!=0),length(y),max(abs(y)))
+        record("best_cv_member", failed=l2_failed_members(fit,library),
+          weights=best$weights, console=console, messages=c(messages,msg),
+          selected_learner=best$name, selected_cv_risk=best$risk)
+        warning(context,": ",msg,call.=FALSE)
+        return(best$prediction)
+      }
       if (collapsed) messages <- c(messages,
         "SuperLearner gave zero weight to every library member, so these predictions are identically zero.")
       if (length(console)) messages <- c(messages,
@@ -537,12 +570,13 @@ l2_learner_predict <- function(y, xtrain, xnew, family, method, library,
       # An all-zero ensemble predicts exactly 0, silently dropping the doubly
       # robust correction here. Stop (after logging, so the failure can be
       # inspected with l2_inspect_grid_point()) unless explicitly allowed.
-      if (collapsed && identical(getOption("jointbounds.zero_ensemble", "error"), "error"))
+      if (collapsed && !identical(policy, "warn"))
         stop(context, ": SuperLearner gave zero weight to every library member, ",
           "so the regression would predict exactly 0 and the doubly robust ",
           "correction would be lost. ",
           if (length(console)) paste0("Learner error: ", paste(console, collapse = "; "), ". "),
-          "This usually means the response is enormous (a runaway sharp dual). ",
+          sprintf("%d of %d training responses nonzero, max |response| = %.5g. ",sum(y!=0),length(y),max(abs(y))),
+          "Check response sparsity, scale and the solver diagnostics. ",
           "Inspect the grid point with l2_inspect_grid_point(), or set ",
           "options(jointbounds.zero_ensemble = \"warn\") to keep the zero predictions.",
           call. = FALSE)
@@ -749,6 +783,8 @@ l2_pseudo_regression <- function(train, X, pseudo, use, test, method, library, l
 l2_dual_evaluate <- function(y, A, C, a, nuisance, B, delta, par, sigma,
                              boundary_tol = 1e-7,
                              model = c("separated", "net"), delta_M = 0) {
+  if (!is.null(attr(par,"saddle")))
+    return(l2_pd_evaluate(y,A,C,a,nuisance,B,par,sigma))
   model <- match.arg(model)
   n <- length(A); p <- ncol(B); eps <- 1e-8
   e <- nuisance[[paste0("e", a)]]; rho <- nuisance[[paste0("rho", a)]]
@@ -941,7 +977,7 @@ l2_compare_dr_plugin <- function(B = 200L, n = 1000L,
     }
     if (l2_method %in% c("cs", "both")) {
       cs_args <- args
-      cs_args[c("basis", "mass_balance", "control", "boundary_tol", "diagnostic_control")] <- NULL
+      cs_args[c("solver", "basis", "mass_balance", "control", "boundary_tol", "diagnostic_control")] <- NULL
       fits$cs <- try(do.call(l2_cs_crossfit, cs_args), silent = TRUE)
     }
     bad <- vapply(fits, inherits, logical(1), "try-error")

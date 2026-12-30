@@ -154,6 +154,11 @@ l2_finish_dual <- function(ans, model, sigma, rad_missingness, rad_K,
   if (is.finite(ans$boundary_K_fraction) &&
       ans$boundary_K_fraction >= cfg$boundary_fraction_warn)
     codes <- c(codes, "confounding_boundary_saturation")
+  if (!is.null(ans$slack_fit)) {
+    if (ans$slack_fit[1]) codes <- setdiff(codes,c("missingness_multiplier_near_zero","missingness_budget_slack"))
+    if (ans$slack_fit[2]) codes <- setdiff(codes,c("confounding_multiplier_near_zero","confounding_budget_slack"))
+    if (ans$near_transition) codes <- c(codes,"budget_transition")
+  }
   ans$diagnostic_ok <- !length(codes)
   ans$diagnostic_codes <- unique(codes)
   ans$diagnostic_message <- if (length(codes))
@@ -177,6 +182,9 @@ l2_dual_diagnostic_row <- function(z, arm, endpoint) {
     maximum_budget_violation = z$maximum_budget_violation,
     primal_dual_gap = z$primal_dual_gap,
     lambda_missingness = z$lambda_missingness, lambda_K = z$lambda_K,
+    solver = if (!is.null(z$solver)) z$solver else if (isTRUE(z$fixed_missingness_tilt) && isTRUE(z$no_confounding)) "fixed" else "positive",
+    complementarity_M = if (z$missingness_budget==0) 0 else abs(z$lambda_missingness*z$missingness_budget_slack),
+    complementarity_K = if (z$confounding_budget==0) 0 else abs(z$lambda_K*z$confounding_budget_slack),
     missingness_budget = z$missingness_budget,
     missingness_divergence = z$divergence_R,
     missingness_budget_violation = z$missingness_budget_violation,
@@ -298,6 +306,8 @@ l2_diagnostic_note <- function() paste(
 #' @param mass_balance Enforce one additional sharp balance equation per arm,
 #'   E[(1-e)(L-M)] = 0, when independent of existing constraints. This preserves
 #'   the mass of the population outcome weights. FALSE fits the legacy sieve.
+#' @param solver Default "positive" uses the restricted dual. "primal_dual"
+#'   fits the general net sieve with ECOSolveR and Matrix, allowing zero prices.
 #' @export
 l2_bounds <- function(data, Y, A, C, X,
                       delta = c(1, 1),
@@ -318,7 +328,11 @@ l2_bounds <- function(data, Y, A, C, X,
                       keep_nuisance = FALSE,
                       return_true_bounds = FALSE,
                       delta_K = NULL, sl_libs = "SL.glm", propensity_clip = clip, response_clip = clip, clip = 1e-4,
-                      cs_center = FALSE, mass_balance = TRUE) {
+                      cs_center = FALSE, mass_balance = TRUE,
+                              solver = c("positive", "primal_dual")) {
+  solver <- match.arg(solver)
+  if (solver=="primal_dual" && match.arg(model,c("net","separated"))!="net")
+    stop("solver='primal_dual' requires model='net'")
   l2_check_cs_center(cs_center)
   l2_validate_propensity_clip(propensity_clip)
   l2_validate_propensity_clip(response_clip, "response_clip")
@@ -347,14 +361,14 @@ l2_bounds <- function(data, Y, A, C, X,
   }
 
   out <- l2_bound_components(inp, nuisance, basis_mat, delta, delta_R,
-    delta_A, delta_M, model, method, control, diagnostic_control, mass_balance)
+    delta_A, delta_M, model, method, control, diagnostic_control, mass_balance, solver=solver)
   diagnostic_summary <- out$diagnostic_summary
   out <- c(list(
     baseline = mean(l2_baseline_score(data[[Y]], data[[A]], data[[C]] == 0, nuisance))),
     out, list(diagnostic_note = l2_diagnostic_note(),
     parameters = list(delta = delta, delta_R = delta_R,
                       delta_A = delta_A, delta_K = delta_A, delta_M = delta_M,
-                      model = model, method = method, cs_center = cs_center, mass_balance = mass_balance),
+                      model = model, method = method, solver = solver, cs_center = cs_center, mass_balance = mass_balance),
     nuisance_method = nuisance_method,
     moment_check = l2_moment_check(inp$y[inp$C == 0]),
     call = match.call()
@@ -718,7 +732,7 @@ l2_plugin_nu2 <- function(data, Y, A, C, X, a, fold, method, library, mu) {
 
 l2_bound_components <- function(inp, nuisance, basis_mat, delta, delta_R,
                                 delta_A, delta_M, model, method, control,
-                                diagnostic_control, mass_balance, plateau = NULL) {
+                                diagnostic_control, mass_balance, plateau = NULL, solver="positive") {
   arm <- vector("list", 2L)
   for (a in 0:1) {
     arm[[a + 1L]] <- l2_arm_bounds(
@@ -727,7 +741,7 @@ l2_bound_components <- function(inp, nuisance, basis_mat, delta, delta_R,
       delta = delta[a + 1L], delta_R = delta_R[a + 1L],
       delta_A = delta_A[a + 1L], delta_M = delta_M[a + 1L],
       model = model, method = method, control = control,
-      diagnostic_control = diagnostic_control, mass_balance = mass_balance, plateau = plateau
+      diagnostic_control = diagnostic_control, mass_balance = mass_balance, plateau = plateau, solver=solver
     )
   }
 
@@ -762,7 +776,7 @@ l2_bound_components <- function(inp, nuisance, basis_mat, delta, delta_R,
 l2_arm_bounds <- function(y, A, C, a, nuisance, basis, delta, delta_R,
                           delta_A, delta_M, model, method, control,
                           diagnostic_control = list(), mass_balance = TRUE,
-                          plateau = NULL) {
+                          plateau = NULL, solver="positive") {
   r <- l2_reference_quantities(y, A, C, a, nuisance)
   b <- delta * r$pi
   VR <- mean(r$w * b^2 * r$z^2)
@@ -794,7 +808,7 @@ l2_arm_bounds <- function(y, A, C, a, nuisance, basis, delta, delta_R,
         if (retry) ctl$maxit <- 2 * max(1000, ctl$maxit)
         l2_dual_arm(r, basis, b, delta_R, delta_A, delta_M,
                     model, sigma = sign, control = ctl,
-                    diagnostic_control = diagnostic_control, mass_balance = mass_balance)
+                    diagnostic_control = diagnostic_control, mass_balance = mass_balance, solver=solver)
       }
       if (is.null(plateau)) return(solve(FALSE))
       l2_plateau_solve(plateau, a, r, basis, delta_M, delta_A, sign, solve)
@@ -830,7 +844,10 @@ l2_mass_direction <- function(B, q, enabled, confounding) {
 
 l2_dual_arm <- function(r, B, b, delta_R, delta_A, delta_M,
                         model, sigma, control,
-                        diagnostic_control = list(), mass_balance = TRUE) {
+                        diagnostic_control = list(), mass_balance = TRUE, solver="positive") {
+  if (solver=="primal_dual" && (delta_M>0 || delta_A>0))
+    return(l2_pd_arm(r,B,delta_M,delta_A,sigma,
+      l2_diagnostic_control(diagnostic_control,compute_hessian=FALSE),mass_balance,control))
   use <- which(r$obs)
   if (!length(use)) stop("No observed outcomes in arm")
   y <- r$y[use]; e <- r$e[use]; q <- r$q[use]
@@ -1330,6 +1347,8 @@ l2_oracle_cs <- function(data, delta, delta_R, delta_A, delta_M, model,
 #' @param mass_balance Enforce one additional sharp balance equation per arm,
 #'   E[(1-e)(L-M)] = 0, when independent of existing constraints. This preserves
 #'   the mass of the population outcome weights. FALSE fits the legacy sieve.
+#' @param solver Default "positive" uses the restricted dual. "primal_dual"
+#'   fits the general net sieve with ECOSolveR and Matrix, allowing zero prices.
 #' @export
 l2_sensitivity_grid <- function(data, Y, A, C, X, grid,
                                 delta = c(1, 1), model = c("net", "separated"),
@@ -1341,7 +1360,13 @@ l2_sensitivity_grid <- function(data, Y, A, C, X, grid,
                                 basis = NULL, seed = 1L, control = list(),
                                 diagnostic_control = list(), sl_libs = "SL.glm", propensity_clip = clip, response_clip = clip, clip = 1e-4,
                                 cs_center = FALSE, mass_balance = TRUE,
-                                saturation_tol = NULL) {
+                                saturation_tol = NULL,
+                              solver = c("positive", "primal_dual")) {
+  solver <- match.arg(solver)
+  if (solver=="primal_dual" && match.arg(model,c("net","separated"))!="net")
+    stop("solver='primal_dual' requires model='net'")
+  if (solver=="primal_dual" && !is.null(saturation_tol))
+    stop("Use solver='primal_dual' without saturation_tol")
   l2_check_cs_center(cs_center)
   l2_validate_propensity_clip(propensity_clip)
   l2_validate_propensity_clip(response_clip, "response_clip")
@@ -1393,7 +1418,7 @@ l2_sensitivity_grid <- function(data, Y, A, C, X, grid,
                        nuisance_method = nuisance_method,
                        sl_lib_prop = sl_lib_prop, sl_lib_miss = sl_lib_miss,
                        sl_lib_outcome = sl_lib_outcome,
-                       seed = seed, control = control,
+                       seed = seed, control = control, solver=solver,
                        diagnostic_control = quiet_diagnostics, cs_center = cs_center, mass_balance = mass_balance,
                        propensity_clip = propensity_clip, response_clip = response_clip)
       if (i == 1L) baseline <- fit$baseline

@@ -1,3 +1,15 @@
+# jointbounds 0.4.25
+
+- Sensitivity bands continue past isolated failures by default, retaining
+  original grid IDs and reporting failed fits separately.
+
+- Recover all-zero SuperLearner ensembles using the best
+  surviving requested member by validation risk, with an explicit warning.
+
+- Added an optional sparse primal-dual solver for net sieve cross-fitting,
+  simultaneous bands, and plug-in estimates. The restricted positive-price
+  dual remains the default. Added complementarity and regularity diagnostics.
+
 # jointbounds 0.4.24
 
 - Added optional finite-support inference for slack budgets in
