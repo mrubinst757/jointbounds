@@ -20,10 +20,23 @@ l2_sensitivity_band(
   multiplier = c("rademacher", "normal"),
   seed = 1L,
   keep_fits = FALSE,
-  nuisance_fit = NULL, ...
+  nuisance_fit = NULL, ...,
+  reduced_margin = NULL, outcome_support = NULL
 )
 }
 \arguments{
+\item{reduced_margin}{Optional margin above 1e-7 in squared-radius units.
+Supply with \code{outcome_support} for sharp net bands using empirical
+cell proportions and ECOSolveR. Only \code{basis} is accepted in \code{...}.
+A reduced optimizer must leave more than this much unused in every
+deleted budget. Ambiguous transitions stop the call. Inference requires
+separated choices and a locally continuous saddle point. The returned
+\code{reduction} table records slack, deleted budgets, prices and the first
+accepted grid row for each reused fit. Uses estimator \code{"eif"}.}
+\item{outcome_support}{Prespecified finite numeric outcome values, for
+example \code{0:1}. Each arm and covariate stratum must have nonrespondents
+and respondents at every value. Maximum 500 outcome-by-covariate cells
+per arm. This mode bypasses cross-fitting and requires discrete data.}
 \item{nuisance_fit}{Reusable output from \code{l2_initial_fit()}. Supplies cached structural predictions, folds, seed, structural learners, and clipping. Requires the same ordered data. Sharp estimation requires the three-way strategy. Newly fitted derivative and moment regressions may use downstream \code{sl_lib_second_stage}, \code{sl_libs}, or \code{sl_lib_outcome} settings.}
 \item{data}{A data frame.}
 

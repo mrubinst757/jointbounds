@@ -158,6 +158,12 @@ l2_multiplier_band <- function(fits, estimator = NULL, B = 1000L,
 #'   flags, `l2_sharp_summary()` ranks every issue found, and
 #'   `l2_inspect_grid_point()` refits one of them and reports what
 #'   went wrong. A failure at any grid point stops the run and names the point.
+#' @param reduced_margin Optional slack threshold in squared-radius units.
+#'   With outcome_support, estimates sharp net bands using cell proportions
+#'   and reduced primal programs. Requires ECOSolveR, a stable saddle point
+#'   and separated decisions. Only basis is accepted in ... in this mode.
+#' @param outcome_support Fixed numeric support shared by every arm and X
+#'   cell. Each cell needs every response value and some nonrespondents.
 #' @export
 l2_sensitivity_band <- function(data, Y, A, C, X, grid,
                                 delta = c(1, 1),
@@ -166,12 +172,21 @@ l2_sensitivity_band <- function(data, Y, A, C, X, grid,
                                 estimator = NULL, B = 1000L,
                                 conf_level = .95,
                                 multiplier = c("rademacher", "normal"),
-                                seed = 1L, keep_fits = FALSE, nuisance_fit = NULL, ...) {
+                                seed = 1L, keep_fits = FALSE, nuisance_fit = NULL, ...,
+                                reduced_margin = NULL, outcome_support = NULL) {
   model <- match.arg(model); bound_method <- match.arg(bound_method)
   multiplier <- match.arg(multiplier)
   if (!is.data.frame(grid) || !nrow(grid))
     stop("grid must be a nonempty data frame")
   dots <- list(...)
+  if (!is.null(reduced_margin) || !is.null(outcome_support)) {
+    if (model != "net" || bound_method != "sharp" || !is.null(nuisance_fit) ||
+        (!is.null(estimator) && !identical(estimator,"eif")) ||
+        any(!names(dots) %in% "basis") || (length(dots) && is.null(names(dots))))
+      stop("Reduced bands require sharp net estimates, estimator='eif', and only basis in ...")
+    return(l2_cell_band(data,Y,A,C,X,grid,outcome_support,reduced_margin,dots$basis,
+                        B,conf_level,multiplier,seed,keep_fits))
+  }
   if ("saturation_tol" %in% names(dots))
     stop("saturation_tol is only available in l2_sensitivity_grid(). ",
          "One-step estimates and confidence bands require separate grid fits.",

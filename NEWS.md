@@ -1,3 +1,9 @@
+# jointbounds 0.4.24
+
+- Added optional finite-support inference for slack budgets in
+  `l2_sensitivity_band()`. The solver checks squared-budget margins,
+  reuses reduced solutions and scores, and stops at unresolved transitions.
+
 # jointbounds 0.4.23
 
 - Added optional `saturation_tol` to `l2_sensitivity_grid()` for net-model

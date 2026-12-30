@@ -674,3 +674,37 @@ Check the solver diagnostics for the mass residual and near redundancy.
 Use `mass_balance = FALSE` to reproduce the earlier sieve and its unnormalized
 weights. The CS calculation is unchanged. Finite-basis intervals are outer
 bounds and can still depend on the basis.
+
+### Inference on a plateau with discrete data
+
+For the net model with a small, fixed set of covariate and outcome
+cells, use the optional ECOSolveR package and supply both new arguments.
+For example, with binary respondent outcomes and no covariates, run
+
+```r
+z <- l2_sensitivity_band(df, "y", "a", "c", character(),
+  grid = expand.grid(delta_M = c(.03, .07, .10), delta_K = c(0, .1)),
+  bound_method = "sharp", outcome_support = 0:1, reduced_margin = 1e-4,
+  keep_fits = TRUE)
+z$reduction
+z$results
+```
+
+Here c = 1 means missing. Each arm and X stratum needs nonrespondents
+and respondents at every specified outcome. Use a prespecified discrete
+support, never the distinct values of a continuous cost. This option uses
+sample cell proportions, the usual balance basis (or a fixed `basis`
+formula), and mass balance. It bypasses cross-fitting and learner options.
+The dense solver supports at most 500 outcome-by-X cells per arm.
+
+For each signed arm, try deleting both positive budgets, then M, then K,
+then neither. A deleted inequality leaves the tilt free. A zero radius fixes
+it at one. Estimated unused **squared** budget must exceed the margin
+for every deletion. Near a transition the call stops instead of reporting
+a regular interval. The example margin illustrates the units and should
+be chosen with budget estimation error in mind. The same reduced solution
+and influence scores are reused wherever the tests pass. `source_grid_id`
+is the first accepted row. Inference assumes separated decisions and a
+locally continuous primal and dual solution for the selected problems.
+Numerical checks alone cannot establish these assumptions. This differs
+from `saturation_tol`, which bounds numerical error for plug-in values only.
