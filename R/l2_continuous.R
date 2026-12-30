@@ -164,6 +164,7 @@ l2_finish_dual <- function(ans, model, sigma, rad_missingness, rad_K,
 }
 
 l2_dual_diagnostic_row <- function(z, arm, endpoint) {
+  if (!is.null(z$plateau) && z$plateau$kind != "optimized") return(NULL)
   data.frame(
     arm = arm, endpoint = endpoint, diagnostic_ok = z$diagnostic_ok,
     diagnostic_codes = paste(z$diagnostic_codes, collapse = ";"),
@@ -345,57 +346,19 @@ l2_bounds <- function(data, Y, A, C, X,
     }
   }
 
-  arm <- vector("list", 2L)
-  for (a in 0:1) {
-    arm[[a + 1L]] <- l2_arm_bounds(
-      y = inp$y, A = inp$A, C = inp$C, a = a,
-      nuisance = nuisance, basis = basis_mat,
-      delta = delta[a + 1L], delta_R = delta_R[a + 1L],
-      delta_A = delta_A[a + 1L], delta_M = delta_M[a + 1L],
-      model = model, method = method, control = control,
-      diagnostic_control = diagnostic_control, mass_balance = mass_balance
-    )
-  }
-
-  arm_df <- do.call(rbind, lapply(arm, function(z) z$summary))
-  rownames(arm_df) <- NULL
-  ate <- data.frame(
-    method = unique(arm_df$method),
-    lower = NA_real_, upper = NA_real_, estimate_reference = arm[[2]]$psi - arm[[1]]$psi
-  )
-  for (j in seq_len(nrow(ate))) {
-    meth <- ate$method[j]
-    z0 <- arm_df[arm_df$arm == 0 & arm_df$method == meth, ]
-    z1 <- arm_df[arm_df$arm == 1 & arm_df$method == meth, ]
-    ate$lower[j] <- z1$lower - z0$upper
-    ate$upper[j] <- z1$upper - z0$lower
-  }
-
-  diagnostic_table <- if (method %in% c("sharp", "both"))
-    do.call(rbind, lapply(0:1, function(a) {
-      z <- arm[[a + 1L]]$diagnostics$sharp
-      rbind(l2_dual_diagnostic_row(z$lower, a, "lower"),
-            l2_dual_diagnostic_row(z$upper, a, "upper"))
-    })) else data.frame()
-  rownames(diagnostic_table) <- NULL
-  diagnostic_summary <- l2_diagnostic_summary(diagnostic_table,
-    available = method %in% c("sharp", "both"))
-
-  out <- list(
-    baseline = mean(l2_baseline_score(data[[Y]], data[[A]], data[[C]] == 0, nuisance)),
-    arm = arm_df,
-    ate = ate,
-    diagnostics = lapply(arm, `[[`, "diagnostics"),
-    diagnostic_table = diagnostic_table,
-    diagnostic_summary = diagnostic_summary,
-    diagnostic_note = l2_diagnostic_note(),
+  out <- l2_bound_components(inp, nuisance, basis_mat, delta, delta_R,
+    delta_A, delta_M, model, method, control, diagnostic_control, mass_balance)
+  diagnostic_summary <- out$diagnostic_summary
+  out <- c(list(
+    baseline = mean(l2_baseline_score(data[[Y]], data[[A]], data[[C]] == 0, nuisance))),
+    out, list(diagnostic_note = l2_diagnostic_note(),
     parameters = list(delta = delta, delta_R = delta_R,
                       delta_A = delta_A, delta_K = delta_A, delta_M = delta_M,
                       model = model, method = method, cs_center = cs_center, mass_balance = mass_balance),
     nuisance_method = nuisance_method,
     moment_check = l2_moment_check(inp$y[inp$C == 0]),
     call = match.call()
-  )
+  ))
   if (keep_nuisance) out$nuisance <- nuisance
   if (isTRUE(return_true_bounds)) {
     true_list <- list()
@@ -753,9 +716,53 @@ l2_plugin_nu2 <- function(data, Y, A, C, X, a, fold, method, library, mu) {
   v
 }
 
+l2_bound_components <- function(inp, nuisance, basis_mat, delta, delta_R,
+                                delta_A, delta_M, model, method, control,
+                                diagnostic_control, mass_balance, plateau = NULL) {
+  arm <- vector("list", 2L)
+  for (a in 0:1) {
+    arm[[a + 1L]] <- l2_arm_bounds(
+      y = inp$y, A = inp$A, C = inp$C, a = a,
+      nuisance = nuisance, basis = basis_mat,
+      delta = delta[a + 1L], delta_R = delta_R[a + 1L],
+      delta_A = delta_A[a + 1L], delta_M = delta_M[a + 1L],
+      model = model, method = method, control = control,
+      diagnostic_control = diagnostic_control, mass_balance = mass_balance, plateau = plateau
+    )
+  }
+
+  arm_df <- do.call(rbind, lapply(arm, function(z) z$summary))
+  rownames(arm_df) <- NULL
+  ate <- data.frame(
+    method = unique(arm_df$method),
+    lower = NA_real_, upper = NA_real_, estimate_reference = arm[[2]]$psi - arm[[1]]$psi
+  )
+  for (j in seq_len(nrow(ate))) {
+    meth <- ate$method[j]
+    z0 <- arm_df[arm_df$arm == 0 & arm_df$method == meth, ]
+    z1 <- arm_df[arm_df$arm == 1 & arm_df$method == meth, ]
+    ate$lower[j] <- z1$lower - z0$upper
+    ate$upper[j] <- z1$upper - z0$lower
+  }
+
+  diagnostic_table <- if (method %in% c("sharp", "both"))
+    do.call(rbind, lapply(0:1, function(a) {
+      z <- arm[[a + 1L]]$diagnostics$sharp
+      rbind(l2_dual_diagnostic_row(z$lower, a, "lower"),
+            l2_dual_diagnostic_row(z$upper, a, "upper"))
+    })) else data.frame()
+  if (is.null(diagnostic_table)) diagnostic_table <- data.frame()
+  rownames(diagnostic_table) <- NULL
+  diagnostic_summary <- l2_diagnostic_summary(diagnostic_table,
+    available = method %in% c("sharp", "both"))
+  list(arm = arm_df, ate = ate, diagnostics = lapply(arm, `[[`, "diagnostics"),
+       diagnostic_table = diagnostic_table, diagnostic_summary = diagnostic_summary)
+}
+
 l2_arm_bounds <- function(y, A, C, a, nuisance, basis, delta, delta_R,
                           delta_A, delta_M, model, method, control,
-                          diagnostic_control = list(), mass_balance = TRUE) {
+                          diagnostic_control = list(), mass_balance = TRUE,
+                          plateau = NULL) {
   r <- l2_reference_quantities(y, A, C, a, nuisance)
   b <- delta * r$pi
   VR <- mean(r$w * b^2 * r$z^2)
@@ -781,12 +788,19 @@ l2_arm_bounds <- function(y, A, C, a, nuisance, basis, delta, delta_R,
     )
   }
   if (method %in% c("sharp", "both")) {
-    lo <- l2_dual_arm(r, basis, b, delta_R, delta_A, delta_M,
-                      model, sigma = -1, control = control,
-                      diagnostic_control = diagnostic_control, mass_balance = mass_balance)
-    hi <- l2_dual_arm(r, basis, b, delta_R, delta_A, delta_M,
-                      model, sigma = 1, control = control,
-                      diagnostic_control = diagnostic_control, mass_balance = mass_balance)
+    endpoint <- function(sign) {
+      solve <- function(retry) {
+        ctl <- control
+        if (retry) ctl$maxit <- 2 * max(1000, ctl$maxit)
+        l2_dual_arm(r, basis, b, delta_R, delta_A, delta_M,
+                    model, sigma = sign, control = ctl,
+                    diagnostic_control = diagnostic_control, mass_balance = mass_balance)
+      }
+      if (is.null(plateau)) return(solve(FALSE))
+      l2_plateau_solve(plateau, a, r, basis, delta_M, delta_A, sign, solve)
+    }
+    lo <- endpoint(-1)
+    hi <- endpoint(1)
     rows[[length(rows) + 1L]] <- data.frame(
       arm = a, method = "sharp_sieve", lower = -lo$value,
       upper = hi$value, reference = r$psi
@@ -1297,9 +1311,11 @@ l2_oracle_cs <- function(data, delta, delta_R, delta_A, delta_M, model,
 #' Evaluate continuous-outcome bounds over a sensitivity grid
 #'
 #' @inheritParams l2_bounds
-#' @param grid Data frame containing `delta_R` and `delta_A`, and optionally
-#'   `delta`, `delta_M`. Scalar columns are applied to both arms; arm-specific
-#'   columns may be supplied with suffixes `_0` and `_1`.
+#' @param grid Data frame of radii, e.g. delta_M and delta_K for the net model.
+#'   Scalar columns apply to both arms. Arm-specific columns use _0 and _1.
+#' @param saturation_tol Optional nonnegative tolerance in outcome units for
+#'   plug-in net sieve bounds with mass balance. Zero permits exact plateaus
+#'   only. NULL (default) disables reuse. See the grid help for diagnostics.
 #' @return An object of class `jointbounds_l2_grid` with one ATE row per method
 #'   and grid point, endpoint-level diagnostics for every sharp-bound fit, and
 #'   one diagnostic summary row per sensitivity-parameter pair.
@@ -1324,7 +1340,8 @@ l2_sensitivity_grid <- function(data, Y, A, C, X, grid,
                                 sl_lib_outcome = sl_libs,
                                 basis = NULL, seed = 1L, control = list(),
                                 diagnostic_control = list(), sl_libs = "SL.glm", propensity_clip = clip, response_clip = clip, clip = 1e-4,
-                                cs_center = FALSE, mass_balance = TRUE) {
+                                cs_center = FALSE, mass_balance = TRUE,
+                                saturation_tol = NULL) {
   l2_check_cs_center(cs_center)
   l2_validate_propensity_clip(propensity_clip)
   l2_validate_propensity_clip(response_clip, "response_clip")
@@ -1345,22 +1362,59 @@ l2_sensitivity_grid <- function(data, Y, A, C, X, grid,
   diagnostic_rows <- vector("list", nrow(grid))
   diagnostic_summaries <- vector("list", nrow(grid))
   raw_diagnostics <- vector("list", nrow(grid))
-  for (i in seq_len(nrow(grid))) {
+  plateau <- l2_plateau_state(saturation_tol, model, method, mass_balance)
+  ids <- seq_len(nrow(grid))
+  if (!is.null(plateau)) {
+    # Use the same fitted probabilities, empirical measure and basis everywhere.
+    ref <- l2_bounds(data, Y, A, C, X, method = "cs", folds = folds, basis = basis,
+      nuisance_method = nuisance_method, sl_lib_prop = sl_lib_prop,
+      sl_lib_miss = sl_lib_miss, sl_lib_outcome = sl_lib_outcome, seed = seed,
+      keep_nuisance = TRUE, cs_center = cs_center && method == "both",
+      propensity_clip = propensity_clip, response_clip = response_clip)
+    baseline <- ref$baseline
+    B <- l2_basis(data, X, basis)
+    provenance <- vector("list", nrow(grid))
+    ids <- order(vapply(ids, function(i) {
+      row <- grid[i, , drop = FALSE]
+      sum(pair(row, "delta_M", pair(row, "delta_R", c(0, 0))),
+          pair(row, "delta_K", pair(row, "delta_A", c(0, 0))))
+    }, numeric(1)))
+  }
+  for (i in ids) {
     rr <- pair(grid[i, , drop = FALSE], "delta_R", c(0, 0))
     aa <- pair(grid[i, , drop = FALSE], "delta_K",
       pair(grid[i, , drop = FALSE], "delta_A", c(0, 0)))
     dd <- pair(grid[i, , drop = FALSE], "delta", delta)
     mm <- pair(grid[i, , drop = FALSE], "delta_M", rr)
-    fit <- l2_bounds(data, Y, A, C, X, delta = dd, delta_R = rr,
-                     delta_A = aa, delta_M = mm, model = model,
-                     method = method, folds = folds, basis = basis,
-                     nuisance_method = nuisance_method,
-                     sl_lib_prop = sl_lib_prop, sl_lib_miss = sl_lib_miss,
-                     sl_lib_outcome = sl_lib_outcome,
-                     seed = seed, control = control,
-                     diagnostic_control = quiet_diagnostics, cs_center = cs_center, mass_balance = mass_balance,
-                     propensity_clip = propensity_clip, response_clip = response_clip)
-    if (i == 1L) baseline <- fit$baseline
+    if (is.null(plateau)) {
+      fit <- l2_bounds(data, Y, A, C, X, delta = dd, delta_R = rr,
+                       delta_A = aa, delta_M = mm, model = model,
+                       method = method, folds = folds, basis = basis,
+                       nuisance_method = nuisance_method,
+                       sl_lib_prop = sl_lib_prop, sl_lib_miss = sl_lib_miss,
+                       sl_lib_outcome = sl_lib_outcome,
+                       seed = seed, control = control,
+                       diagnostic_control = quiet_diagnostics, cs_center = cs_center, mass_balance = mass_balance,
+                       propensity_clip = propensity_clip, response_clip = response_clip)
+      if (i == 1L) baseline <- fit$baseline
+    } else {
+      plateau$id <- i
+      dd <- l2_as_pair(dd, "delta", 1)
+      rr <- l2_as_pair(rr, "delta_R")
+      aa <- l2_as_pair(aa, "delta_K")
+      mm <- l2_as_pair(mm, "delta_M")
+      inp <- l2_validate_inputs(data, Y, A, C, X, dd, rr, aa, mm)
+      fit <- l2_bound_components(inp, ref$nuisance, B, dd, rr, aa, mm,
+        model, method, control, quiet_diagnostics, mass_balance, plateau)
+      provenance[[i]] <- l2_plateau_rows(fit$diagnostics, i)
+      for (ep in c("lower", "upper")) {
+        rec <- provenance[[i]]
+        used <- rec$ate_endpoint == ep & rec$kind %in% c("exact", "bounded")
+        sharp <- fit$ate$method == "sharp_sieve"
+        fit$ate[[paste0(ep, "_extrapolated")]] <- sharp & any(used)
+        fit$ate[[paste0(ep, "_reuse_error")]] <- sharp * sum(rec$error_bound[used])
+      }
+    }
     z <- fit$ate
     z$grid_id <- i
     sm <- fit$diagnostic_summary
@@ -1388,6 +1442,15 @@ l2_sensitivity_grid <- function(data, Y, A, C, X, grid,
               diagnostics = raw_diagnostics,
               diagnostic_note = l2_diagnostic_note(),
               call = match.call())
+  if (!is.null(plateau)) {
+    out$saturation <- do.call(rbind, provenance)
+    rownames(out$saturation) <- NULL
+    out$saturation_tol <- saturation_tol
+    if (any(out$saturation$kind %in% c("exact", "bounded")))
+      warning("Sieve plug-in endpoints reused along the grid. See $saturation. ",
+              "Reuse does not extend to one-step estimates or confidence limits.",
+              call. = FALSE)
+  }
   class(out) <- "jointbounds_l2_grid"
   if (isTRUE(diagnostic_control$warn))
     l2_warn_diagnostics(diagnostic_summary, "Sensitivity-grid")
@@ -1398,6 +1461,8 @@ l2_sensitivity_grid <- function(data, Y, A, C, X, grid,
 print.jointbounds_l2_grid <- function(x, ...) {
   cat("Continuous-outcome L2 sensitivity grid\n")
   cat("Grid points:", nrow(x$diagnostic_summary), "\n")
+  if (!is.null(x$saturation))
+    cat("Arm endpoints reused:", sum(x$saturation$kind %in% c("exact", "bounded")), "\n")
   if (any(x$diagnostic_summary$diagnostic_available)) {
     n_bad <- sum(x$diagnostic_summary$diagnostic_available &
                  !x$diagnostic_summary$diagnostic_ok)

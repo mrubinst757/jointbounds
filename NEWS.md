@@ -1,3 +1,9 @@
+# jointbounds 0.4.23
+
+- Added optional `saturation_tol` to `l2_sensitivity_grid()` for net-model
+  plug-in sieve endpoints. The grid reports each reused arm endpoint,
+  source row, axis and numerical error bound. Inference is unchanged.
+
 # jointbounds 0.4.16
 
 - Restored the uncentered CS interaction as the default for both models. Use `cs_center = TRUE` for the conditionally centered version introduced in 0.4.15.

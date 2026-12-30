@@ -237,6 +237,13 @@ surface <- l2_sensitivity_grid(
 frontier <- l2_tipping_frontier(surface)
 if (any(frontier$tipped_on_grid)) plot(frontier)
 
+# Optional plug-in shortcut. Only reuse an endpoint after proving it is flat.
+sieve <- l2_sensitivity_grid(
+  dat_cont, "Y", "A", "C", c("X1", "X2"), grid,
+  method = "sharp", model = "net", saturation_tol = 0
+)
+subset(sieve$saturation, kind %in% c("exact", "bounded"))
+
 # Simultaneous multiplier bands over both endpoints and the full grid.
 # Use keep_fits = TRUE only if the individual pointwise fits are also needed.
 surface_band <- l2_sensitivity_band(
@@ -254,6 +261,17 @@ l2_calibration_frontier(surface, benchmark = 0.1,
 # Jointly calibrate total hidden distortion from an observed benchmark tilt.
 l2_calibrate(M = c(0.9, 1, 1.1), benchmark = "observed_data")
 ```
+
+For a net-model plug-in grid with mass balance, `saturation_tol = 0`
+uses an explicit feasible tilt to check whether the arm endpoint has
+reached its limit. With a positive tolerance (for example, `1` for
+one dollar per ATE endpoint), the grid can also reuse an earlier dual
+fit with an outward adjustment. It checks the primal-dual gap plus
+the multiplier times the increase in squared radius, allowing half
+the tolerance per arm. A small multiplier or solver warning alone
+never triggers reuse. Check `sieve$saturation` for the source row,
+axis and error bound. The default is `NULL`. This shortcut is for
+plug-in computation only. Use `l2_sensitivity_band()` for inference.
 
 Many leave-covariate-out benchmarks can also be estimated together. The cap is
 applied separately within each retained-set size, so a ten-covariate analysis

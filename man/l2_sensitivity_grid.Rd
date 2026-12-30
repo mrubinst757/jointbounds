@@ -7,7 +7,7 @@ l2_sensitivity_grid (data, Y, A, C, X, grid, delta = c(1, 1), model = c("net", "
     "cs", "sharp"), folds = 5L, nuisance_method = c("SuperLearner", "glm"), sl_lib_prop = sl_libs,
     sl_lib_miss = sl_libs, sl_lib_outcome = sl_libs, basis = NULL, seed = 1L, control = list(),
     diagnostic_control = list(), sl_libs = "SL.glm", propensity_clip = clip, response_clip = clip,
-    clip = 1e-04, cs_center = FALSE, mass_balance = TRUE)
+    clip = 1e-04, cs_center = FALSE, mass_balance = TRUE, saturation_tol = NULL)
 
 \method{print}{jointbounds_l2_grid}(x, ...)
 
@@ -16,6 +16,10 @@ l2_tipping_frontier(x, threshold = 0, endpoint = c("both", "lower", "upper"), pl
 \method{plot}{jointbounds_l2_frontier}(x, ...)
 }
 \arguments{
+  \item{saturation_tol}{Optional nonnegative absolute tolerance per ATE
+  endpoint in outcome units. \code{NULL} disables reuse (default).
+  Use zero for exact plateaus only. Requires the net model, mass balance,
+  and \code{method = "sharp"} or \code{"both"}.}
   \item{mass_balance}{For sieve fits, enforce the additional balance equation
   \eqn{E[(1-e_a)(L-M)]=0} and normalize respondent weights within each
   arm. The equation is omitted when implied by existing constraints.
@@ -42,6 +46,43 @@ grid and extracts the first threshold crossing, using linear interpolation
 between adjacent grid points. Interpolation is descriptive; use \code{l2_tipping_band()} for finite-grid confidence limits. Sharp-solver diagnostics are retained separately
 for every radius pair; if anything is flagged, one consolidated warning lists
 the affected grid IDs. Groups that do not cross are explicitly marked.}
+\details{
+With \code{saturation_tol} enabled the grid fixes one set of nuisances,
+weights and basis functions. It considers larger radii along one axis
+at a time, with the other arm-specific radius held fixed, and returns
+the original row order. It checks the lower and upper endpoints of
+each arm separately. A zero radius fixes a tilt and its placeholder
+multiplier cannot establish saturation.
+
+An analytic check assigns the available mass to the most favorable
+observed outcomes within balance groups. If this is feasible and
+attains the outcome bound implied by the pointwise floor and total
+mass, larger positive budgets on the same axis give the same endpoint.
+This sufficient check can miss plateaus. Otherwise the usual solver
+runs, with one retry for flagged fits. Warnings alone never justify reuse.
+
+For positive tolerance the solver may also reuse a diagnostic-passing
+dual fit. A feasible comparison tilt is obtained by projecting onto the
+balance restrictions and shrinking toward one to meet both budgets.
+For squared radii \eqn{b' > b}, the numerical bound on the signed
+endpoint error is the dual minus feasible primal value at \eqn{b}, plus
+\eqn{\lambda(b'-b)}. Each arm gets half the tolerance. The reported
+value uses the dual evaluated at the new budget, including this outward
+adjustment. Balance and feasibility checks are subject to floating-point
+precision. If the check fails, the grid solves the point separately.
+
+The optional \code{saturation} table records arm, endpoint, ATE endpoint,
+source grid ID, axis, error bound and retry status. The four kinds are
+\code{optimized} (solver run), \code{analytic} (attained upper limit on the
+signed value), \code{exact} (constant extension), and \code{bounded}
+(dual extension within tolerance). The ordinary diagnostic table only
+contains numerical fits. The results columns \code{lower_extrapolated}
+and \code{upper_extrapolated} mark reuse in either contributing arm.
+The corresponding \code{lower_reuse_error} and \code{upper_reuse_error}
+sum bounds for the reused terms only. They exclude solver error from
+other terms and all sampling uncertainty. Inference, CS bounds and
+one-step scores are never extrapolated.
+}
 \examples{
 d <- simulate_l2_data(300, seed = 2)
 g <- expand.grid(delta_R = c(0, .2), delta_A = c(0, .1))

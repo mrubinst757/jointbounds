@@ -172,6 +172,10 @@ l2_sensitivity_band <- function(data, Y, A, C, X, grid,
   if (!is.data.frame(grid) || !nrow(grid))
     stop("grid must be a nonempty data frame")
   dots <- list(...)
+  if ("saturation_tol" %in% names(dots))
+    stop("saturation_tol is only available in l2_sensitivity_grid(). ",
+         "One-step estimates and confidence bands require separate grid fits.",
+         call. = FALSE)
   if (length(dots) && (is.null(names(dots)) || any(!nzchar(names(dots)))))
     stop("All arguments supplied through ... must be named")
   fits <- vector("list", nrow(grid))
