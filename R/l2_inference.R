@@ -152,7 +152,11 @@ l2_multiplier_band <- function(fits, estimator = NULL, B = 1000L,
 #' @section Finding problem grid points:
 #'   `learner_diagnostics` has one row per nuisance or second-stage regression
 #'   and grid point (failed library members, an all-zero SuperLearner ensemble,
-#'   and the size of the regression response). `dual_diagnostics` keeps the
+#'   and the size of the regression response). For sharp fits, inspect
+#'   `dual_diagnostics$mass_residual_scale` for the propensity projection
+#'   residual RMS. Set `diagnostic_control = list(mass_residual_warn = 0.01)`
+#'   to specify the warning threshold (zero disables this flag).
+#'   `dual_diagnostics` keeps the
 #'   sharp-dual optimizer table of every fit. `grid_diagnostics` summarises each
 #'   grid point; `l2_grid_flags()` returns the points with optimizer or learner
 #'   flags, `l2_sharp_summary()` ranks every issue found, and

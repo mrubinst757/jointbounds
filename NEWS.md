@@ -1,3 +1,12 @@
+# jointbounds 0.4.26
+
+- Both sharp solvers now flag nearly redundant mass balance equations below
+  a residual RMS of 0.01. Configure `diagnostic_control$mass_residual_warn`
+  or set it to zero to disable the flag. The solver still drops the equation
+  only at numerical redundancy (at most 1e-12) when confounding is allowed.
+- Inspect `mass_residual_scale` in `diagnostic_table` or in the sensitivity
+  band's `dual_diagnostics`.
+
 # jointbounds 0.4.25
 
 - Sensitivity bands continue past isolated failures by default, retaining

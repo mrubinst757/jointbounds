@@ -120,7 +120,14 @@ not expose this combined table.
 and grid point: failed library members, whether the SuperLearner ensemble gave
 zero weight to every learner, the selected replacement if available, and the
 size of the regression response. \code{dual_diagnostics} keeps the sharp-dual
-optimizer table of every fit. \code{grid_diagnostics} summarises each grid
+optimizer table of every fit. Its \code{mass_residual_scale} column gives
+the root mean squared residual of the propensity projection on the basis
+for each arm, fold and endpoint. It is \code{NA} if mass balance is off
+or the confounding radius is zero. For sharp fits, pass
+\code{diagnostic_control = list(mass_residual_warn = 0.01)} to set the
+threshold (default 0.01). An active equation below the threshold triggers
+\code{mass_balance_nearly_redundant}. Zero disables this flag without
+changing the fit. \code{grid_diagnostics} summarises each grid
 point. \code{l2_grid_flags()} returns the points with optimizer or learner flags,
 \code{l2_sharp_summary()} ranks every issue found, and
 \code{l2_inspect_grid_point()} refits one of them and reports the failing

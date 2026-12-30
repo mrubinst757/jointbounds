@@ -160,6 +160,7 @@ l2_issue_catalog <- function() {
     confounding_multiplier_large = "caution",
     missingness_budget_slack = "note", confounding_budget_slack = "note",
     hessian_unavailable = "caution", negative_local_curvature = "caution",
+    mass_balance_nearly_redundant = "caution",
     weak_local_curvature = "caution", ill_conditioned_hessian = "caution",
     missingness_boundary_saturation = "caution",
     confounding_boundary_saturation = "caution", heldout_dual_violation = "serious",
@@ -283,6 +284,9 @@ l2_dual_detail <- function(code, r) {
     optimizer_nonconvergence = paste0("optim convergence code ", r$convergence,
       if (isTRUE(nzchar(r$optimizer_message))) paste0(" (", r$optimizer_message, ")")),
     nonfinite_objective = "dual or primal objective is not finite",
+    mass_balance_nearly_redundant = if (is.null(r$mass_residual_scale))
+      "Nearly redundant mass equation" else
+      paste0("Propensity residual RMS ", f(r$mass_residual_scale)),
     normalization_error = paste0("max normalization error ", f(r$maximum_normalization_error)),
     primal_dual_gap = paste0("primal-dual gap ", f(r$primal_dual_gap)),
     missingness_budget_violation = paste0("missingness divergence ",

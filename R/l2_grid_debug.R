@@ -197,6 +197,8 @@ l2_diagnostic_code_help <- function() {
   rbind(
     c("allocation_sensitive", "A flat primal direction can change the propensity derivative.", "Check derivative invariance before interpreting the CI."),
     c("heldout_dual_violation", "A zero-price direction is unbounded at some held-out points.", "Check support and overlap. Do not rely on this interval."),
+    c("mass_balance_nearly_redundant", "The propensity projection residual RMS is below diagnostic_control$mass_residual_warn.",
+      "Inspect mass_residual_scale and mass_multiplier. If unstable, consider mass_balance = FALSE throughout the analysis."),
     c("budget_transition", "A binding budget has a small normalized shadow price or active constraint gradients are dependent.", "Regular inference may fail near the transition."),
     c("optimizer_nonconvergence", "optim() did not report convergence (for example the iteration limit was reached).", "Raise control = list(maxit = ...); compare with neighbouring grid points."),
     c("nonfinite_objective", "The dual or primal objective is NaN or infinite.", "Check the learner table for enormous second-stage responses."),

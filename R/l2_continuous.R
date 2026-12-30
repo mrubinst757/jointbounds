@@ -6,7 +6,8 @@ l2_diagnostic_control <- function(x = list(), compute_hessian = TRUE) {
     budget_rel_tol = 1e-2, gap_rel_tol = 1e-4,
     multiplier_min = 1e-8, multiplier_max = 1e8,
     curvature_rel_tol = 1e-8, condition_max = 1e12,
-    boundary_tol = 1e-6, boundary_fraction_warn = .99
+    boundary_tol = 1e-6, boundary_fraction_warn = .99,
+    mass_residual_warn = .01
   )
   unknown <- setdiff(names(x), names(defaults))
   if (length(unknown))
@@ -17,7 +18,9 @@ l2_diagnostic_control <- function(x = list(), compute_hessian = TRUE) {
     if (!is.logical(out[[nm]]) || length(out[[nm]]) != 1L || is.na(out[[nm]]))
       stop("diagnostic_control$", nm, " must be TRUE or FALSE")
   }
-  nonnegative <- c("normalization_tol", "budget_abs_tol", "budget_rel_tol",
+  if (!is.numeric(out$mass_residual_warn))
+    stop("diagnostic_control$mass_residual_warn must be one nonnegative number")
+  nonnegative <- c("mass_residual_warn", "normalization_tol", "budget_abs_tol", "budget_rel_tol",
     "gap_rel_tol", "multiplier_min", "curvature_rel_tol", "boundary_tol")
   positive <- c("multiplier_max", "condition_max")
   for (nm in nonnegative) {
@@ -100,7 +103,7 @@ l2_finish_dual <- function(ans, model, sigma, rad_missingness, rad_K,
   ans[names(hessian)] <- hessian
 
   codes <- character()
-  if (isTRUE(ans$mass_active) && ans$mass_residual_scale < 1e-6)
+  if (isTRUE(ans$mass_active) && ans$mass_residual_scale < cfg$mass_residual_warn)
     codes <- c(codes, "mass_balance_nearly_redundant")
   if (!isTRUE(ans$convergence == 0L)) codes <- c(codes, "optimizer_nonconvergence")
   if (!is.finite(ans$value) || !is.finite(ans$primal_value))
@@ -177,6 +180,8 @@ l2_dual_diagnostic_row <- function(z, arm, endpoint) {
     optimizer_message = if (is.null(z$message)) "" else as.character(z$message),
     maximum_normalization_error = z$maximum_normalization_error,
     mass_active = isTRUE(z$mass_active),
+    mass_residual_scale = if (isTRUE(z$mass_balance) && z$confounding_budget > 0 &&
+      !is.null(z$mass_residual_scale)) z$mass_residual_scale else NA_real_,
     mass_error = if (is.null(z$mass_error)) NA_real_ else z$mass_error,
     mass_multiplier = if (is.null(z$mass_multiplier)) NA_real_ else z$mass_multiplier,
     maximum_budget_violation = z$maximum_budget_violation,
@@ -283,6 +288,9 @@ l2_diagnostic_note <- function() paste(
 #'   `compute_hessian = FALSE` to skip the local-curvature calculation. Other
 #'   entries set tolerances for normalization, budgets, primal--dual gap,
 #'   multipliers, curvature, and Hessian conditioning.
+#'   Set `mass_residual_warn` (default 0.01) to flag active mass equations
+#'   with smaller root mean squared projection residuals. Zero disables
+#'   this flag. Automatic removal at or below 1e-12 is unchanged.
 #' @param keep_nuisance Return row-level nuisance estimates.
 #' @param return_true_bounds If `TRUE`, also compute the requested oracle Monte
 #'   Carlo CS and/or sharp-sieve bounds using DGP columns returned by

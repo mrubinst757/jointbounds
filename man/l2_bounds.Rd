@@ -42,8 +42,15 @@ l2_bounds (data, Y, A, C, X, delta = c(1, 1), delta_R = c(0, 0), delta_A = c(0, 
   \item{basis}{One-sided formula for the sharp approximation. NULL balances an intercept and additive covariates in X (means for numeric covariates; indicators for factors). For example, \code{~ X1 + X2 + I(X1^2) + X1:X2} or \code{~ splines::ns(X1, df = 3) + X2}. Only X covariates are allowed; an intercept is required; dot expands to X. Cross-fitting learns transformations and scaling on training folds.}
   \item{seed}{Random seed for fold construction.}
   \item{control}{Control list passed to \code{optim()} for sharp bounds.}
-  \item{diagnostic_control}{Optional list controlling sharp-solver
-  diagnostics. Set \code{warn = FALSE} to suppress the consolidated warning
+  \item{diagnostic_control}{Optional list controlling sharp-solver diagnostics.
+  For sharp fits, \code{mass_residual_warn} (default
+  0.01) flags an active mass equation if the root mean squared residual of
+  regressing the opposite-arm propensity on the balance basis among arm
+  respondents is below this threshold. Set it to zero to disable the flag.
+  This does not change the fit. Residual scales at or below \code{1e-12}
+  still cause automatic omission. The \code{mass_residual_scale} column in
+  \code{diagnostic_table} is \code{NA} when the projection is skipped.
+  Set \code{warn = FALSE} to suppress the consolidated warning
   or \code{compute_hessian = FALSE} to skip local-curvature diagnostics.
   Numerical tolerances for normalization, budgets, the primal--dual gap,
   multipliers, curvature, conditioning, and boundary saturation may also be
